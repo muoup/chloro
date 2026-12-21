@@ -1,7 +1,5 @@
 import std::{memory, memory::{allocation, allocator}} as std;
 
-#include <string.h>
-
 public:
 
 comptime auto box::allocator_type(type T) -> type
@@ -23,7 +21,7 @@ box(T, .A = A) box::new(
         pre: (!@type.is_unsafe_move(T)),
 {
     auto block = std::allocate(A, sizeof(T));
-    memcpy(block.data, &value, sizeof(T));
+    std::memcpy((u8*) block.data, (u8*) &value, sizeof(T));
     @ownership.leak(value);
 
     void* data = block.data;

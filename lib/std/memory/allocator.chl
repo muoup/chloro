@@ -1,5 +1,3 @@
-#include <string.h>
-
 import std::{
     optional, panic, math, memory,
     memory, memory::allocation
@@ -35,7 +33,7 @@ void resize(std::allocation(_: A)& block, usize size) {
 }
 
 auto try_allocate(comptime allocator(_: align) A, usize size) -> std::opt(std::allocation(A)) {
-    if (size == 0) return _::some({ NULL, 0 });
+    if (size == 0) return _::some({ std::nullptr, 0 });
 
     return A.allocate(emit size)
         |> std::opt::map(|std::raw_allocation(align) val| => (std::allocation(A)) move val);
