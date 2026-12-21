@@ -10,13 +10,13 @@ bool memcmp(const u8* buff1, const u8* buff2, usize len) {
     return true;
 }
 
-u8* memcpy(u8* dest, const u8* src, usize len) {
-    while (len--) *((u8*) dest) = *((u8*) src);
+void memcpy(u8* dest, const u8* src, usize len) {
+    while (len--) *dest++ = *src++;
 }
 
-u8* memmove(u8* dest, const u8* src, usize len) {
+void memmove(u8* dest, const u8* src, usize len) {
     if (dest == src || len == 0) {
-        return dest;
+        return;
     }
 
     if (dest < src) {
@@ -25,8 +25,6 @@ u8* memmove(u8* dest, const u8* src, usize len) {
         dest += len; src += len;
         while(len--) *--dest = *--src;
     }
-
-    return dest;
 }
 
 void memset(u8* dest, u8 ch, usize count) {

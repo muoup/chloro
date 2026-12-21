@@ -7,9 +7,9 @@ comptime auto default_allocator(usize minimum_alignment) -> std::allocator(minim
     => core::default_allocator(minimum_alignment);
 
 bool memcmp(const u8* buff1, const u8* buff2, usize len) => core::memcmp(buff1, buff2, len);
-u8* memcpy(u8* dest, const u8* src, usize len) => core::memcpy(dest, src, len);
-u8* memmove(u8* dest, const u8* src, usize len) => core::memmove(dest, src, len);
-void memset(u8* dest, u8 ch, usize count) => core::memset(dest, ch, count);
+void memset(u8* dest, u8 ch, usize count) { core::memset(dest, ch, count); }
+void memcpy(u8* dest, const u8* src, usize len) { core::memcpy(dest, src, len); }
+void memmove(u8* dest, const u8* src, usize len) { core::memmove(dest, src, len); }
 
 void swap(comptime type T = _, comptime type U = _, T& val1, U& val2)
 where

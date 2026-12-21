@@ -7,8 +7,6 @@ import std::{
     }
 } as std;
 
-#include <string.h>
-
 public:
 
 comptime type string::allocator_type() = std::allocator(1);
@@ -82,7 +80,7 @@ void string::append_bytes(string(.A = _: A)& this, std::span(const u8) bytes) {
     this |> underlying() |> std::vector::reserve(new_size);
 
     u8* data = this.alloc.data;
-    memcpy(data + old_size - 1, bytes.data, bytes.length);
+    std::memcpy(data + old_size - 1, bytes.data, bytes.length);
     data[new_size - 1] = 0;
     this.length = new_size;
 }
@@ -105,9 +103,25 @@ string(.A = A) str::substring(
     return string::from_bytes(.A = A, std::span::new(bytes.data + start, end - start));
 }
 
-bool str::equals(const str ref* this, const str ref* other) => strcmp(this, other) == 0;
+bool str::equals(const str ref* this, const str ref* other) {
+    while (true) {
+        u8 b1 = *(u8*) this; u8 b2 = *(u8*) other;
 
-usize str::length(const str ref* this) => strlen(this);
+        if (!b1 || !b2) return b1 == b2;
+        if (b1 != b2) return false;
+
+        b1++; b2++;
+    }
+}
+    
+usize str::length(const str ref* this) {
+    usize len = 0;
+    u8* bytes = (u8*) this;
+
+    while (*bytes++) len++;
+
+    return len;
+}
 
 std::span(u8) str::as_bytes(str ref* this) => std::span::new((u8*) this, str::length(this));
 

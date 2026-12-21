@@ -1,14 +1,11 @@
 import std::{
-    optional, panic, functional,
+    memory, optional, panic, functional,
     stream::pull,
-    memory,
     memory::{
         allocation, allocator
     }, 
     collections::span, 
 } as std;
-
-#include <string.h>
 
 comptime usize initialization_size = 4;
 
@@ -89,7 +86,7 @@ where pre: (!@type.is_unsafe_move(T))
         if (capacity <= this |> vector::capacity()) std::panic("Vector capacity overflow");
         vector::reserve(this, capacity);
     }
-    memcpy((T*) this.alloc.data + this.length, &object, sizeof(T));
+    std::memcpy((u8*) ((T*) this.alloc.data + this.length), (u8*) &object, sizeof(T));
     this.length++;
     @ownership.leak(object);
 }

@@ -1,7 +1,5 @@
 import std::{memory, optional, stream::pull} as std;
 
-#include <limits.h>
-
 public:
 
 comptime type stream::push(type T) = fn(fn(+^T) -> +^bool) -> +^bool;

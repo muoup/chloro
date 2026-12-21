@@ -29,8 +29,8 @@ comptime auto heap_allocator(usize minimum_alignment) -> std::allocator(minimum_
 comptime auto default_allocator(usize minimum_alignment) -> std::allocator(minimum_alignment)
     => heap_allocator(minimum_alignment);
 
-u8* memcpy(u8* dest, const u8* src, usize len) => (u8*) raw::memcpy(dest, src, len);
-u8* memmove(u8* dest, const u8* src, usize len) => (u8*) raw::memmove(dest, src, len);
+void memcpy(u8* dest, const u8* src, usize len) { (u8*) raw::memcpy(dest, src, len); }
+void memmove(u8* dest, const u8* src, usize len) { (u8*) raw::memmove(dest, src, len); }
 void memset(u8* dest, u8 ch, usize count) { raw::memset(dest, ch, count); }
 bool memcmp(const u8 *buff1, const u8 *buff2, usize n) => raw::memcmp(buff1, buff2, n);
 
