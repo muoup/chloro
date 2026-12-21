@@ -1,9 +1,5 @@
 import std::panic as std;
 
-extern "C":
-
-#include <stdlib.h>
-
 public:
 
 comptime type opt(comptime type T) =>

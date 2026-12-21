@@ -1,9 +1,8 @@
-#include <stdlib.h>
 #include <string.h>
 
 import std::{
     optional, panic, math, memory,
-    memory::allocation
+    memory, memory::allocation
 } as std;
 
 public:
@@ -71,7 +70,7 @@ bool try_resize(std::allocation(_: A)& block, usize size) {
                 |> std::opt::unwrap_or(emit .{ return false; })!;
 
             usize copy_size = std::min(block.size, size);
-            if (copy_size != 0) memcpy(new_buffer.data, block.data, copy_size);
+            if (copy_size != 0) std::memcpy(new_buffer.data, block.data, copy_size);
             std::swap(block, new_buffer);
             move new_buffer |> deallocate();
             yield true;

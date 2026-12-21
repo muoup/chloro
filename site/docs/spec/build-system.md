@@ -42,7 +42,7 @@ object("prebuilt/helper.o")
 - `dep(path[, prefix[, replacement]])` declares a library dependency. A prefix mounts its exported modules under `prefix::` in this package. Omit the prefix or pass `nil` to depend on the library without mounting it.
 - `builtin(name)` returns the path of a library bundled with the compiler.
 - `stdlib(prefix)` is shorthand for `dep(builtin("std"), prefix)`.
-- `core(prefix, replacement)` is shorthand for `dep(builtin("core"), prefix, replacement)`. Both arguments are optional.
+- `core(prefix, replacement)` is shorthand for `dep(hosted(), prefix, replacement)`. Both arguments are optional.
 - `include(source[, alias])` — exposes a C header directory or glob pattern (`*`, `?`, `[`) to `#include`. With `alias`, headers are included as `<alias/...>`.
 - `define(name[, value])` — defines a package-wide preprocessor macro (`nil` or `true` defines `1`; `false` omits it; strings and numbers are formatted directly).
 - `link(...)` — adds linker libraries. Entries may be library name strings (default `kind = "system"`) or tables `{ "name", kind = "system" | "static" | "dynamic" }`, or nested lists thereof.

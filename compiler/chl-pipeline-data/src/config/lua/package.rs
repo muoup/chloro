@@ -7,7 +7,7 @@ use crate::config::CONFIG_FILE;
 use crate::config::lua::global;
 use crate::config::lua::state::{Dependency, Shared};
 use crate::config::lua::values::{define, fail, identifier, links, string};
-use crate::config::schema::{IncludeSpec, IncludeSpecSource};
+use crate::config::schema::{Core, IncludeSpec, IncludeSpecSource};
 
 const GLOB_CHARACTERS: &[char] = &['*', '?', '['];
 
@@ -56,8 +56,8 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
         }
         Ok(chl_library_directory(&name))
     })?;
-    global(lua, state, "hosted", |_, _, ()| Ok(chl_library_directory("core")))?;
-    global(lua, state, "bare", |_, _, ()| Ok(chl_library_directory("core/bare")))?;
+    global(lua, state, "hosted", |_, _, ()| Ok(Core::Hosted.path()))?;
+    global(lua, state, "bare", |_, _, ()| Ok(Core::Bare.path()))?;
     global(lua, state, "dep", |lua, state, (path, prefix, replacement): (Value, Value, Value)| {
         let package = resolve(lua, state, &path, "dep")?;
         dep(lua, state, package, prefix, replacement)
@@ -70,7 +70,7 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
         dep(lua, state, package, prefix, Value::Nil)
     })?;
     global(lua, state, "core", |lua, state, (prefix, replacement): (Value, Value)| {
-        let package = builtin(state, "core")?;
+        let package = from_path(state, Core::Hosted.path())?;
         dep(lua, state, package, prefix, replacement)
     })?;
     global(lua, state, "flags", |lua, state, values: Variadic<Value>| {
@@ -89,21 +89,20 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
 }
 
 pub(super) fn builtin(state: &Shared, name: &str) -> Result<usize> {
-    let script = script(PathBuf::from(chl_library_directory(name)))?;
-    Ok(state.borrow_mut().intern(script))
+    from_path(state, PathBuf::from(chl_library_directory(name)))
 }
 
-pub(super) fn script(path: PathBuf) -> Result<PathBuf> {
+pub(super) fn from_path(state: &Shared, path: PathBuf) -> Result<usize> {
     let path = if path.is_dir() { path.join(CONFIG_FILE) } else { path };
-    path.canonicalize().map_err(|error| {
+    let script = path.canonicalize().map_err(|error| {
         mlua::Error::runtime(format!("cannot resolve package '{}': {error}", path.display()))
-    })
+    })?;
+    Ok(state.borrow_mut().intern(script))
 }
 
 pub(super) fn resolve(lua: &Lua, state: &Shared, path: &Value, what: &str) -> Result<usize> {
     let path = state.borrow().directory().join(string(lua, path, what)?);
-    let script = script(path).map_err(|error| fail(lua, error))?;
-    Ok(state.borrow_mut().intern(script))
+    from_path(state, path).map_err(|error| fail(lua, error))
 }
 
 fn declare_name(lua: &Lua, state: &Shared, name: &Value) -> Result<()> {

@@ -5,6 +5,8 @@ import std::{
     memory::{allocation, allocator}
 } as std;
 
+import raw;
+
 extern "C":
 
 #ifdef _WIN32
@@ -15,6 +17,22 @@ int posix_memalign(void** pointer, usize alignment, usize size);
 #endif
 
 comptime usize MALLOC_ALIGNMENT = 16;
+
+public:
+
+comptime auto heap_allocator(usize minimum_alignment) -> std::allocator(minimum_alignment) {
+    if (minimum_alignment <= MALLOC_ALIGNMENT) return allocator::malloc(minimum_alignment);
+
+    return allocator::aligned_malloc(minimum_alignment);
+}
+
+comptime auto default_allocator(usize minimum_alignment) -> std::allocator(minimum_alignment)
+    => heap_allocator(minimum_alignment);
+
+u8* memcpy(u8* dest, const u8* src, usize len) => (u8*) raw::memcpy(dest, src, len);
+u8* memmove(u8* dest, const u8* src, usize len) => (u8*) raw::memmove(dest, src, len);
+void memset(u8* dest, u8 ch, usize count) { raw::memset(dest, ch, count); }
+bool memcmp(const u8 *buff1, const u8 *buff2, usize n) => raw::memcmp(buff1, buff2, n);
 
 private:
 
@@ -33,33 +51,6 @@ comptime auto allocator::aligned_malloc(usize minimum_alignment) -> std::allocat
         .deallocate = aligned_heap_free(minimum_alignment),
         .realloc = _::none()
     };
-
-public:
-
-comptime auto heap_allocator(usize minimum_alignment) -> std::allocator(minimum_alignment) {
-    if (minimum_alignment <= MALLOC_ALIGNMENT) return allocator::malloc(minimum_alignment);
-
-    return allocator::aligned_malloc(minimum_alignment);
-}
-
-comptime auto default_allocator(usize minimum_alignment) -> std::allocator(minimum_alignment)
-    => heap_allocator(minimum_alignment);
-
-constexpr usize pow_2_align(usize alignment) {
-    usize v = alignment;
-    
-    v--;
-    v |= v >> 1;
-    v |= v >> 2;
-    v |= v >> 4;
-    v |= v >> 8;
-    v |= v >> 16;
-    v++;
-
-    return v;
-}
-
-private:
 
 auto heap_allocate(usize size) -> std::opt(std::raw_allocation(MALLOC_ALIGNMENT)) {
     void* data = malloc(size);
@@ -82,6 +73,20 @@ auto heap_realloc(std::raw_allocation(MALLOC_ALIGNMENT) alloc, usize new_size) -
 
     @ownership.leak(alloc);
     return { .data = data, .size = new_size };
+}
+
+constexpr usize pow_2_align(usize alignment) {
+    usize v = alignment;
+    
+    v--;
+    v |= v >> 1;
+    v |= v >> 2;
+    v |= v >> 4;
+    v |= v >> 8;
+    v |= v >> 16;
+    v++;
+
+    return v;
 }
 
 auto aligned_heap_allocate(comptime usize alignment, usize size) -> std::opt(std::raw_allocation(alignment)) {

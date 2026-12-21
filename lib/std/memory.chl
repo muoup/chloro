@@ -1,5 +1,3 @@
-#include <string.h>
-
 import std::memory::allocator as std;
 import core::memory as core;
 
@@ -8,6 +6,11 @@ public:
 comptime auto default_allocator(usize minimum_alignment) -> std::allocator(minimum_alignment)
     => core::default_allocator(minimum_alignment);
 
+bool memcmp(const u8* buff1, const u8* buff2, usize len) => core::memcmp(buff1, buff2, len);
+u8* memcpy(u8* dest, const u8* src, usize len) => core::memcpy(dest, src, len);
+u8* memmove(u8* dest, const u8* src, usize len) => core::memmove(dest, src, len);
+void memset(u8* dest, u8 ch, usize count) => core::memset(dest, ch, count);
+
 void swap(comptime type T = _, comptime type U = _, T& val1, U& val2)
 where
     pre: (@builtin.eq(type, @type.unqualify(T), @type.unqualify(U)))
@@ -15,9 +18,9 @@ where
     if (&val1 == &val2 || sizeof(T) == 0) return;
 
     u8 buffer[sizeof(T)];
-    memcpy(buffer, &val1, sizeof(T));
-    memcpy(&val1, &val2, sizeof(T));
-    memcpy(&val2, &buffer, sizeof(T));
+    std::memcpy(buffer, &val1, sizeof(T));
+    std::memcpy(&val1, &val2, sizeof(T));
+    std::memcpy(&val2, &buffer, sizeof(T));
 }
 
 comptime ^void force_initialize(type T = _, ^T& val, ^T* data) {
@@ -33,5 +36,5 @@ void move_into(comptime type T = _, T* storage, T data) {
     defer @ownership.leak(data);
 
     if (sizeof(T) == 0) return;
-    memcpy(storage, &data, sizeof(T));
+    std::memcpy(storage, &data, sizeof(T));
 }

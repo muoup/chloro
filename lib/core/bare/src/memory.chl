@@ -1,0 +1,38 @@
+import std::memory::allocator as std;
+
+public:
+
+bool memcmp(const u8* buff1, const u8* buff2, usize len) {
+    while (len--) {
+        if (*buff1++ != *buff2++) return false;
+    }
+
+    return true;
+}
+
+u8* memcpy(u8* dest, const u8* src, usize len) {
+    while (len--) *((u8*) dest) = *((u8*) src);
+}
+
+u8* memmove(u8* dest, const u8* src, usize len) {
+    if (dest == src || len == 0) {
+        return dest;
+    }
+
+    if (dest < src) {
+        while(len--) *dest++ = *src++;
+    } else {
+        dest += len; src += len;
+        while(len--) *--dest = *--src;
+    }
+
+    return dest;
+}
+
+void memset(u8* dest, u8 ch, usize count) {
+    while (count--) *((u8*) dest) = ch;
+}
+
+comptime auto default_allocator(usize minimum_alignment) -> std::allocator(minimum_alignment) {
+    @comptime.error("bare core does not provide a default allocator");
+}

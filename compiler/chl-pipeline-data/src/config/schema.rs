@@ -88,7 +88,7 @@ impl Core {
 
     pub fn path(self) -> PathBuf {
         match self {
-            Self::Hosted => PathBuf::from(chl_library_directory("core")),
+            Self::Hosted => PathBuf::from(chl_library_directory("core/hosted")),
             Self::Bare => PathBuf::from(chl_library_directory("core/bare")),
         }
     }

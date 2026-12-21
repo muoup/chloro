@@ -1,9 +1,7 @@
 import std::{
-    optional, panic,
+    memory, optional, panic,
     stream::pull
 } as std;
-
-#include <string.h>
 
 public:
 
@@ -91,7 +89,7 @@ where
     if (span::length(first) != span::length(second)) return false;
 
     if (first.length == 0) return true;
-    return memcmp(first |> span::data(), second |> span::data(), sizeof(T) * span::length(first)) == 0;
+    return std::memcmp(first |> span::data(), second |> span::data(), sizeof(T) * span::length(first)) == 0;
 }
 
 bool span::starts_with(span(_: T) string, span(_: U) prefix)

@@ -38,8 +38,8 @@ pub(super) fn evaluate(file: &Path, core: Option<Core>) -> std::result::Result<P
         target::register(&lua, &state)?;
         state.borrow_mut().intern(file);
         if let Some(core) = core {
-            let original = package::builtin(&state, "core")?;
-            let selected = state.borrow_mut().intern(package::script(core.path())?);
+            let original = package::from_path(&state, Core::Hosted.path())?;
+            let selected = package::from_path(&state, core.path())?;
             state.borrow_mut().core_override = Some((original, selected));
         }
         graph::resolve(&lua, &state)
