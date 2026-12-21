@@ -1,0 +1,4 @@
+/* CHL-ERROR: a 'static' global cannot be used in a public section */
+public:
+
+static int counter = 1;

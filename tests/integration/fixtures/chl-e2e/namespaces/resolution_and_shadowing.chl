@@ -33,7 +33,6 @@ int private_alias_shadow::shadow_call(private_alias_shadow& this) {
     return 4;
 }
 
-public:
 static void test_private_alias_shadow() {
     private_alias_shadow value = {};
     printf("priv_alias %d\n", value |> private_alias_shadow::shadow_call());

@@ -55,14 +55,6 @@ const int exported_constant = 11;
 
 int imported_function(int value);
 
-static int static_c(int value) {
-    return value;
-}
-
-static int static_generic(comptime int value) {
-    return value;
-}
-
 int chl_add(int a, int b) {
     return a + b + exported_count;
 }
@@ -76,6 +68,14 @@ types::External chl_imported(types::External value) {
 }
 
 private extern "C":
+
+static int static_c(int value) {
+    return value;
+}
+
+static int static_generic(comptime int value) {
+    return value;
+}
 
 int private_c(int value) {
     return value;

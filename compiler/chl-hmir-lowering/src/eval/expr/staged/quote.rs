@@ -475,6 +475,10 @@ pub(crate) fn expand<V: Clone + Into<HMIRValue>>(
     }
 
     let source = quote.source();
+    let suspended = context
+        .env()
+        .is_active_template_quote(source, quote.root())
+        .then(|| context.env_mut().set_active_template(None));
     let completion = context.relocated(source, |context| {
         for (local, value) in quote.params().iter().zip(args.iter().cloned()) {
             emit::storage::bind_local(context, *local, value);
@@ -493,6 +497,14 @@ pub(crate) fn expand<V: Clone + Into<HMIRValue>>(
                 None => Ok(value),
             })
     });
+    if let Some(mut previous) = suspended {
+        if let Ok(Evaluation::Ready(ref value)) = completion
+            && let Some(active) = previous.as_mut()
+        {
+            active.record_value(value);
+        }
+        context.env_mut().set_active_template(previous);
+    }
     let completion = if context.is_comptime() {
         let span = span.clone();
         flow::catch(completion, move |stop| match stop {

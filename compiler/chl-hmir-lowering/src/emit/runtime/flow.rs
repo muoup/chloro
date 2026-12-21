@@ -7,7 +7,7 @@ use chl_util::identifier::CHLIdent;
 use crate::{
     emit::runtime,
     env::function::{LocalLoweringContext, runtime::RuntimeSink},
-    lower::types::lower_prototype,
+    lower::{declaration, types::lower_prototype},
     value::{
         HMIRValue,
         address::{Addressable, HMIRAddress},
@@ -145,7 +145,10 @@ pub fn label_address(
         return Ok(HMIRValue::new(ty, runtime::register(context, ty, span)?));
     }
     let prototype = match function {
-        Some(def) => lower_prototype(context.env_mut(), def, span)?,
+        Some(def) => {
+            declaration::referenced(context.env_mut(), def, span)?;
+            lower_prototype(context.env_mut(), def, span)?
+        }
         None => context.runtime().builder().prototype().clone(),
     };
     let function = context.env_mut().module_mut().declare_function(prototype);

@@ -687,7 +687,20 @@ fn complete(
         )?;
         return Ok(Evaluation::Ready(value));
     }
-    let value = run(context, None)?;
+    let suspended = context
+        .env()
+        .is_active_template_def(def)
+        .then(|| context.env_mut().set_active_template(None));
+    let result = run(context, None);
+    if let Some(mut previous) = suspended {
+        if let Ok(ref value) = result
+            && let Some(active) = previous.as_mut()
+        {
+            active.record_value(value);
+        }
+        context.env_mut().set_active_template(previous);
+    }
+    let value = result?;
     let value = if spliced
         || matches!(
             value.kind(),
@@ -743,6 +756,7 @@ pub(crate) fn template(
         let name = types::name(context.env(), function);
         return Err(hmir_error(span, &typecheck::COMPTIME_ONLY_TYPE, name));
     }
+    lower::declaration::check_static_access(context.env(), def, span)?;
     let bindings = comptime_bindings
         .iter()
         .flatten()

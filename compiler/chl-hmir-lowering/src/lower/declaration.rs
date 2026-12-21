@@ -2,11 +2,12 @@ use std::{cmp::Reverse, mem::discriminant, ptr};
 
 use chl_hir::ast::modifiers::HIRSymbolNameScheme;
 use chl_hmir::{
-    HMIRDeclaration, HMIRDeclarationRole, HMIRDef, HMIRDefID, HMIRDefKind, HMIRFunction,
-    HMIRFunctionStage, HMIRUnit,
+    HMIRBodyContext, HMIRDeclaration, HMIRDeclarationRole, HMIRDef, HMIRDefID, HMIRDefKind,
+    HMIRFunction, HMIRFunctionStage, HMIRUnit, expr::HMIRExprKind,
 };
 use chl_log::{CHLResult, catalogue::typecheck, error::CHLError};
 use chl_namespace::{mangling::mangle_namespace_symbol, module::QualifiedName};
+use chl_tokens::TokenRange;
 use chl_util::{identifier::CHLIdent, linkage::LinkageMode};
 
 use crate::{
@@ -29,20 +30,25 @@ pub(crate) use overwrite::integer_types_alike;
 pub(crate) fn resolve(env: &mut HMIREnvironment, unit: &HMIRUnit) -> CHLResult<()> {
     let mut defs = unit.defs().collect::<Vec<_>>();
     defs.sort_by_key(|(id, _)| **id);
+    
     for (id, def) in defs {
         overwrite::validate(def)?;
         declarations(def)?;
         agreement(*id, def)?;
         linkage_agreement(def)?;
+        
         let chosen = canonical(def);
         if let HMIRDefKind::Function(function) = chosen.kind()
             && function.transparent_body().is_some()
         {
             deduce::pattern::validate(env, *id, chosen.span())?;
         }
+        
         evaluate(env, *id, def)?;
+        validate_static_access(env, unit, *id, def)?;
         request(env, *id, def)?;
     }
+    
     Ok(())
 }
 
@@ -258,13 +264,132 @@ fn request(env: &mut HMIREnvironment, id: HMIRDefID, def: &HMIRDef) -> CHLResult
     Ok(())
 }
 
-// Requests the definition of a symbol that is referenced; one of the local unit or a static one is only generated
-// where it is referenced, while the others are requested as roots of their own unit
-pub(crate) fn referenced(env: &mut HMIREnvironment, id: HMIRDefID) {
-    let linkage = linkage(env.symbols().resolve_definition(id));
-    if id.brand() == env.symbols().local_unit().id() || linkage == LinkageMode::Static {
+fn validate_static_access(
+    env: &mut HMIREnvironment,
+    unit: &HMIRUnit,
+    id: HMIRDefID,
+    def: &HMIRDef,
+) -> CHLResult<()> {
+    if def.linkage() == LinkageMode::Static {
+        return Ok(());
+    }
+    let HMIRDefKind::Function(source) = canonical(def).kind() else {
+        return Ok(());
+    };
+    if source.def().is_none() || source.signature().stage() != HMIRFunctionStage::Runtime {
+        return Ok(());
+    }
+    if !needs_specialization(source) && !needs_specialization(&*symbol::function(env, id)?) {
+        return Ok(());
+    }
+    for body in [
+        source.body(),
+        source.signature().contract().body(),
+        source.prototype().defaults(),
+    ] {
+        validate_body_static_access(env, unit, body)?;
+    }
+    Ok(())
+}
+
+fn validate_body_static_access(
+    env: &mut HMIREnvironment,
+    unit: &HMIRUnit,
+    body: &HMIRBodyContext,
+) -> CHLResult<()> {
+    if let Some((local_static, span)) = body.statics().first() {
+        let name = unit
+            .resolve_def(*local_static)
+            .expect("local static exists in its unit")
+            .display_name();
+        return Err(hmir_error(
+            span,
+            &typecheck::INVALID_CONTEXT,
+            (
+                format!("static symbol '{name}'"),
+                "a comptime-parameterized runtime function".into(),
+            ),
+        ));
+    }
+    for (_, expr) in body.exprs() {
+        match expr.kind() {
+            HMIRExprKind::Def(target) => {
+                let target_def = env.symbols().resolve_definition(*target);
+                if target_def.linkage() == LinkageMode::Static {
+                    return Err(hmir_error(
+                        expr.span(),
+                        &typecheck::INVALID_CONTEXT,
+                        (
+                            format!("static symbol '{}'", target_def.display_name()),
+                            "a comptime-parameterized runtime function".into(),
+                        ),
+                    ));
+                }
+            }
+            HMIRExprKind::Name { name, tag } => {
+                let ids = env.symbols_mut().lookup(unit.id(), name, *tag);
+                for target in ids {
+                    let target_def = env.symbols().resolve_definition(target);
+                    if target_def.linkage() == LinkageMode::Static {
+                        return Err(hmir_error(
+                            expr.span(),
+                            &typecheck::INVALID_CONTEXT,
+                            (
+                                format!("static symbol '{}'", target_def.display_name()),
+                                "a comptime-parameterized runtime function".into(),
+                            ),
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn check_static_access(
+    env: &HMIREnvironment,
+    id: HMIRDefID,
+    span: &TokenRange,
+) -> CHLResult<()> {
+    let def = env.symbols().resolve_definition(id);
+    if def.linkage() != LinkageMode::Static {
+        return Ok(());
+    }
+    if id.brand() != env.symbols().local_unit().id() {
+        return Err(hmir_error(
+            span,
+            &typecheck::INVALID_CONTEXT,
+            (
+                format!("static symbol '{}'", def.display_name()),
+                "another compilation unit".into(),
+            ),
+        ));
+    }
+    if env.active_template_forbids(id) {
+        return Err(hmir_error(
+            span,
+            &typecheck::INVALID_CONTEXT,
+            (
+                format!("static symbol '{}'", def.display_name()),
+                "a comptime-parameterized runtime function".into(),
+            ),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn referenced(
+    env: &mut HMIREnvironment,
+    id: HMIRDefID,
+    span: &TokenRange,
+) -> CHLResult<()> {
+    check_static_access(env, id, span)?;
+    if id.brand() == env.symbols().local_unit().id() {
         env.generation_mut().request(Generation::Definition(id), None);
     }
+    Ok(())
 }
 
 fn is_type(declaration: &HMIRDeclaration) -> bool {
@@ -330,17 +455,7 @@ fn linkages(def: &HMIRDef) -> impl Iterator<Item = (&HMIRDeclaration, LinkageMod
 
 // A first internal declaration makes the symbol internal; otherwise the last one that is not 'extern' decides
 pub(crate) fn linkage(def: &HMIRDef) -> LinkageMode {
-    let mut linkages = linkages(def).map(|(_, linkage)| linkage);
-    let Some(first) = linkages.next() else {
-        return LinkageMode::Standard;
-    };
-    if first == LinkageMode::Static {
-        return first;
-    }
-    linkages
-        .filter(|linkage| *linkage != LinkageMode::Extern)
-        .last()
-        .unwrap_or(first)
+    def.linkage()
 }
 
 fn mangle(

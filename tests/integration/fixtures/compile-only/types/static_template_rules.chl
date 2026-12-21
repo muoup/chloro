@@ -1,0 +1,33 @@
+private:
+
+static int local_state = 3;
+
+static int add_local(int x) {
+    return x + local_state;
+}
+
+comptime ^int add_local_staged(^int v) => emit (v + local_state);
+
+static int static_template(comptime int n) {
+    static int calls = 0;
+    calls += n;
+    return add_local(calls);
+}
+
+public:
+
+int apply_callback(comptime fn cb(int) -> int, int x) {
+    return cb(x);
+}
+
+int apply_staged(comptime fn cb(^int) -> ^int, int x) {
+    return cb(emit x);
+}
+
+int main() {
+    int a = static_template(2);
+    int b = apply_callback(add_local, a);
+    int c = apply_staged(|^int v| => emit (v + local_state), b);
+    int d = apply_staged(add_local_staged, c);
+    return d;
+}

@@ -273,7 +273,7 @@ fn address(
     let base = match address.base() {
         Addressable::Def(def) => {
             if declaration::is_function(context.env().symbols().resolve_definition(*def)) {
-                declaration::referenced(context.env_mut(), *def);
+                declaration::referenced(context.env_mut(), *def, span)?;
                 let prototype = lower_prototype(context.env_mut(), *def, span)?;
                 MIRAddressable::Function(context.env_mut().module_mut().declare_function(prototype))
             } else {

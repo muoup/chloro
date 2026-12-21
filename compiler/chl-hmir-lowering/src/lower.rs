@@ -7,10 +7,10 @@ pub(crate) mod types;
 mod interface;
 
 use crate::{
-    env::{HMIREnvironment, generation::Generation},
+    env::{ActiveTemplate, HMIREnvironment, generation::Generation},
     eval::{aggregate::variant, symbol},
     lower::types::lower_signature,
-    value::HMIRValue,
+    value::{HMIRValue, immediate::HMIRImmediate},
 };
 use chl_hmir::{
     HMIRDefID, HMIRDefKind, HMIRFnSignature, HMIRFunctionStage, HMIRUnit, ty::HMIRTypeID,
@@ -34,7 +34,6 @@ pub fn lower_unit<'hmir>(
         let result = match (generation, function) {
             (Generation::Definition(def), _) => generate(def, env, None),
             (Generation::Template { def, comptime_bindings }, Some(function)) => {
-                let comptime_bindings = comptime_bindings.into_iter().map(Into::into).collect::<Vec<_>>();
                 generate(def, env, Some((function, &comptime_bindings)))
             }
             (Generation::Constructor { ty, variant }, Some(function)) => {
@@ -100,7 +99,7 @@ pub(crate) fn declare(
 fn generate(
     id: HMIRDefID,
     env: &mut HMIREnvironment,
-    template: Option<(MIRFunctionID, &[HMIRValue])>,
+    template: Option<(MIRFunctionID, &[HMIRImmediate])>,
 ) -> CHLResult<()> {
     let unit = env
         .symbols_mut()
@@ -123,7 +122,19 @@ fn generate(
             if let Some(lsp) = env.lsp_mut() {
                 lsp.set_bodies(recorded);
             }
-            let lowered = function::lower(env, id, &function, template);
+            let active = template
+                .filter(|_| source.linkage() != LinkageMode::Static)
+                .map(|(_, bindings)| ActiveTemplate::from_bindings(id.brand(), bindings));
+            let values = template.map(|(generated, bindings)| {
+                let values = bindings.iter().cloned().map(HMIRValue::from).collect::<Vec<_>>();
+                (generated, values)
+            });
+            let template_arg = values
+                .as_ref()
+                .map(|(generated, values)| (*generated, values.as_slice()));
+            let previous = env.set_active_template(active);
+            let lowered = function::lower(env, id, &function, template_arg);
+            env.set_active_template(previous);
             if let Some(lsp) = env.lsp_mut() {
                 lsp.clear_bodies();
             }

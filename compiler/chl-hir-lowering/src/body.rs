@@ -478,7 +478,9 @@ pub(crate) fn lower_static(
     let id = if linkage == LinkageMode::Extern {
         context.unit.push_extern(qualified, context.point, span, kind)
     } else {
-        context.unit.push_static(qualified, context.point, span, kind)
+        let id = context.unit.push_static(qualified, context.point, span, kind);
+        context.body.record_static(id, span.clone());
+        id
     };
     for label in labels {
         if !context.address_labels.contains(&label) {

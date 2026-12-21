@@ -1,0 +1,16 @@
+/* CHL-ERROR: cannot be used in a comptime-parameterized runtime function */
+private:
+
+static int helper(int x) {
+    return x + 1;
+}
+
+public:
+
+int call_helper(comptime int n) {
+    return helper(n);
+}
+
+int main() {
+    return 0;
+}

@@ -1,0 +1,14 @@
+/* CHL-ERROR: cannot be used in a comptime-parameterized runtime function */
+private:
+
+static int secret = 5;
+
+public:
+
+int read_secret(comptime int n) {
+    return secret + n;
+}
+
+int main() {
+    return 0;
+}

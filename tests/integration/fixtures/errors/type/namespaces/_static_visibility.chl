@@ -1,0 +1,7 @@
+static int package_default_static = 7;
+
+public:
+
+int visible_fn() {
+    return package_default_static;
+}

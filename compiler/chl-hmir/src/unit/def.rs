@@ -4,7 +4,7 @@ use chl_hir::ast::{
 };
 use chl_namespace::module::QualifiedName;
 use chl_tokens::TokenRange;
-use chl_util::branded_id;
+use chl_util::{branded_id, linkage::LinkageMode};
 
 use crate::unit::{
     function::HMIRFunction,
@@ -72,6 +72,27 @@ impl HMIRDef {
 
     pub fn declarations(&self) -> &[HMIRDeclaration] {
         &self.declarations
+    }
+
+    pub fn linkage(&self) -> LinkageMode {
+        let mut linkages = self
+            .declarations
+            .iter()
+            .filter_map(|declaration| match &declaration.kind {
+                HMIRDefKind::Function(function) => Some(function.prototype().linkage()),
+                HMIRDefKind::Global(global) => Some(global.linkage()),
+                HMIRDefKind::ComptimeGlobal(_) => None,
+            });
+        let Some(first) = linkages.next() else {
+            return LinkageMode::Standard;
+        };
+        if first == LinkageMode::Static {
+            return first;
+        }
+        linkages
+            .filter(|linkage| *linkage != LinkageMode::Extern)
+            .last()
+            .unwrap_or(first)
     }
 
     // A tagged type, a type definition, or a generator of types

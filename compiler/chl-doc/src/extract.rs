@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use chl_hir::ast::modifiers::VisibilityMode;
+use chl_hir::ast::modifiers::{LinkageMode, VisibilityMode};
 use chl_hmir::{HMIRDeclaration, HMIRDef, HMIRDefKind, HMIRUnit};
 use chl_namespace::module::NamespacePath;
 use chl_tokens::token::Token;
@@ -123,6 +123,9 @@ pub fn module(input: ModuleSource, root: &Path, sources: &mut Sources) -> Option
 
 // The declaration a def is shown by when one in 'file' exports it: its definition there, or else its first there
 fn exported<'a>(def: &'a HMIRDef, file: &Path) -> Option<&'a HMIRDeclaration> {
+    if def.linkage() == LinkageMode::Static {
+        return None;
+    }
     let in_file = def
         .declarations()
         .iter()

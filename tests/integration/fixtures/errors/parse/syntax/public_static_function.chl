@@ -1,0 +1,6 @@
+/* CHL-ERROR: a 'static' function cannot be used in a public section */
+public:
+
+static int helper() {
+    return 1;
+}

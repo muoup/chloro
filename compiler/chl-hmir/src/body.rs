@@ -5,6 +5,7 @@ use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 
 use crate::{
+    HMIRDefID,
     expr::{HMIRExpr, HMIRExprID, HMIRExprKind},
     ty::HMIRExprTypeKind,
 };
@@ -53,6 +54,7 @@ pub struct HMIRBodyContext {
     exprs: Vec<HMIRExpr>,
     locals: Vec<HMIRLocal>,
     holes: Vec<HMIRHole>,
+    statics: Vec<(HMIRDefID, TokenRange)>,
 }
 
 #[derive(Debug, Clone)]
@@ -122,6 +124,7 @@ impl HMIRBodyContext {
             exprs: Vec::new(),
             locals: Vec::new(),
             holes: Vec::new(),
+            statics: Vec::new(),
         }
     }
 
@@ -142,6 +145,14 @@ impl HMIRBodyContext {
     pub fn declare_hole(&mut self, hole: HMIRHole) -> HMIRHoleID {
         self.holes.push(hole);
         HMIRHoleID::new(self.id, self.holes.len() - 1)
+    }
+
+    pub fn record_static(&mut self, def: HMIRDefID, span: TokenRange) {
+        self.statics.push((def, span));
+    }
+
+    pub fn statics(&self) -> &[(HMIRDefID, TokenRange)] {
+        &self.statics
     }
 
     pub fn expr(&self, id: HMIRExprID) -> &HMIRExpr {

@@ -1,0 +1,7 @@
+private:
+
+static int hidden_counter = 10;
+
+public:
+
+comptime ^int read_hidden() => emit hidden_counter;

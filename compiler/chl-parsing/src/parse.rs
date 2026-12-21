@@ -10,7 +10,7 @@ use chl_log::CHLResult;
 use chl_log::catalogue::parse::*;
 use chl_preparse_data::VisibilityMode;
 use chl_tokens::{
-    TokenIter, keyword, operator, punctuator, specifier,
+    TokenIter, TokenRange, keyword, operator, punctuator, specifier,
     token::{SpecifierType, Token, TokenKind},
 };
 use chl_util::identifier::CHLIdent;
@@ -210,6 +210,26 @@ pub(crate) fn parse_typedef(data: &mut ParserData) -> CHLResult<()> {
     Ok(())
 }
 
+fn reject_public_static(
+    data: &ParserData,
+    linkage: LinkageMode,
+    kind: &str,
+    range: &TokenRange,
+) -> CHLResult<()> {
+    if !data.c_mode
+        && !data.in_include()
+        && data.visibility == VisibilityMode::Public
+        && linkage == LinkageMode::Static
+    {
+        return crate::log::parse_underline_error(
+            &INVALID_CONTEXT,
+            (format!("a 'static' {kind}"), "a public section".into()),
+            range,
+        );
+    }
+    Ok(())
+}
+
 fn parse_fn_merge(
     data: &mut ParserData,
     mut prototype: HIRFunctionPrototype,
@@ -217,6 +237,7 @@ fn parse_fn_merge(
     overwrite: bool,
 ) -> CHLResult<()> {
     let naming = functions::linkage::resolve(data, &mut prototype, true);
+    reject_public_static(data, prototype.linkage, "function", &prototype.range)?;
     if try_next!(data.tokens, punctuator!(Semicolon)) {
         if inherited_external {
             prototype.linkage = LinkageMode::Extern;
@@ -393,6 +414,7 @@ fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) ->
                 &range,
             );
         }
+        reject_public_static(data, linkage, "global", &range)?;
         data.add_declaration(
             HIRStmt::GlobalVariableDefinition {
                 variable: HIRGlobalVariable::Standard {

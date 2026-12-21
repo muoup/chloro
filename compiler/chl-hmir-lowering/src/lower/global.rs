@@ -27,7 +27,7 @@ pub(crate) fn declare(
     ty: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<MIRGlobalID> {
-    declaration::referenced(env, def);
+    declaration::referenced(env, def, span)?;
     let source = env.symbols().resolve_definition(def);
     let symbol_name = declaration::link_name(def, source).expect("a global has a symbol name");
     let linkage = declaration::linkage(source);

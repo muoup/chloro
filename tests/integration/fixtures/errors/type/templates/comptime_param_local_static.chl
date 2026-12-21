@@ -1,0 +1,12 @@
+/* CHL-ERROR: cannot be used in a comptime-parameterized runtime function */
+public:
+
+int bump(comptime int n) {
+    static int count = 0;
+    count += n;
+    return count;
+}
+
+int main() {
+    return 0;
+}

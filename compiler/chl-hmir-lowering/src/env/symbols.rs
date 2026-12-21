@@ -1,4 +1,7 @@
-use chl_hir::ast::{modifiers::VisibilityMode, types::HIRTagKind};
+use chl_hir::ast::{
+    modifiers::{LinkageMode, VisibilityMode},
+    types::HIRTagKind,
+};
 use rustc_hash::FxHashMap;
 use std::{ops::Deref, sync::Arc};
 
@@ -150,18 +153,19 @@ impl<'global, 'hmir> HMIRSymbolEnv<'global, 'hmir> {
                         .expect("indexed symbol belongs to its unit");
                     let own = unit.id() == source.id();
                     if !own
-                        && !def
-                            .declarations()
-                            .iter()
-                            .any(|decl| match decl.visibility() {
-                                VisibilityMode::Public => true,
-                                VisibilityMode::Package => name
-                                    .namespace
-                                    .clone()
-                                    .strip_prefix(source.namespace())
-                                    .is_some(),
-                                _ => false,
-                            })
+                        && (def.linkage() == LinkageMode::Static
+                            || !def
+                                .declarations()
+                                .iter()
+                                .any(|decl| match decl.visibility() {
+                                    VisibilityMode::Public => true,
+                                    VisibilityMode::Package => name
+                                        .namespace
+                                        .clone()
+                                        .strip_prefix(source.namespace())
+                                        .is_some(),
+                                    _ => false,
+                                }))
                     {
                         continue;
                     }

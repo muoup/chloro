@@ -1,0 +1,16 @@
+/* CHL-ERROR: cannot be used in a comptime-parameterized runtime function */
+private:
+
+static int hidden = 4;
+
+comptime ^int read_hidden() => emit hidden;
+
+public:
+
+int indirect(comptime int n) {
+    return read_hidden() + n;
+}
+
+int main() {
+    return indirect(1);
+}
