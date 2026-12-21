@@ -5,7 +5,7 @@ pub mod internal_storage;
 pub mod jobs;
 pub mod package;
 
-use crate::config::{CoreAdapter, LinkEntry};
+use crate::config::{Core, LinkEntry};
 use crate::db::ModuleData;
 use crate::package::{PackageId, Packages};
 use chl_lsp_data::LspDatabase;
@@ -81,7 +81,7 @@ pub struct BuildConfig {
     pub link_entries: Vec<LinkEntry>,
     pub native_objects: Vec<PathBuf>,
     pub header_modules: FxHashSet<PathBuf>,
-    pub core_adapter: Option<CoreAdapter>,
+    pub core: Option<Core>,
 
     pub verbose: bool,
     pub dump: bool,
@@ -118,13 +118,13 @@ impl CompilationUnit {
     }
 
     pub fn is_core_lib(&self) -> bool {
-        matches!(self.package, PackageId::CORE | PackageId::CORE_ADAPTER)
+        matches!(self.package, PackageId::CORE | PackageId::INTRINSIC)
     }
 
     pub fn is_builtin_lib(&self) -> bool {
         matches!(
             self.package,
-            PackageId::STD | PackageId::CORE | PackageId::CORE_ADAPTER
+            PackageId::STD | PackageId::CORE | PackageId::INTRINSIC
         )
     }
 }

@@ -32,7 +32,7 @@ impl LMIRCompilerFunction {
 }
 
 pub const ASSERTION: LMIRCompilerFunction = LMIRCompilerFunction {
-    module_path: "core::intrinsic::assertion",
+    module_path: "intrinsic::assertion",
     name: "__compiler_assert",
 
     prototype_factory: assertion_prototype,

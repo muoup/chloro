@@ -1,9 +1,9 @@
 import std::{
     optional, panic, functional,
     stream::pull,
+    memory,
     memory::{
-        allocation, allocator, 
-        allocator::heap
+        allocation, allocator
     }, 
     collections::span, 
 } as std;
@@ -20,7 +20,7 @@ comptime auto vector::allocator_type(type T) -> type
     => std::allocator(@builtin.align_of(T));
 
 comptime auto vector::default_allocator(type T) -> @type(vector::allocator_type(T))
-    => std::heap_allocator(@builtin.align_of(T));
+    => std::default_allocator(@builtin.align_of(T));
 
 comptime type vector(type T, std::allocator(@builtin.align_of(T)) A = vector::default_allocator(T))
     where 

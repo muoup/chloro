@@ -5,8 +5,8 @@ use crate::expr::{
     aggregate::HMIRAggregateOp,
     builtin::{HMIRBuiltinOp, HMIRMemberStep, HMIRUnaryOp},
     op::{
-        HMIRControlOp, HMIRInternalOp, HMIROp, HMIROwnershipOp, HMIRStageOp, HMIRTempOp,
-        HMIRTypeOp, HMIRVAOp,
+        HMIRComptimeOp, HMIRControlOp, HMIRInternalOp, HMIROp, HMIROwnershipOp, HMIRStageOp,
+        HMIRTempOp, HMIRTypeOp, HMIRVAOp,
     },
 };
 
@@ -60,6 +60,7 @@ impl BodyPrinter<'_> {
             }
             HMIROp::AggregateOp(op) => self.aggregate_parts(op),
             HMIROp::StageOp(op) => stage_parts(op),
+            HMIROp::ComptimeOp(op) => comptime_parts(op),
             HMIROp::InternalOp(op) => internal_parts(op),
             HMIROp::VAOp(op) => va_parts(op),
             HMIROp::TempOp(op) => temp_parts(op),
@@ -194,6 +195,13 @@ fn stage_parts(op: &HMIRStageOp) -> (String, Vec<Arg>) {
         HMIRStageOp::Quote { body, .. } => values(&[*body]),
         HMIRStageOp::Reify { signature, value } => values(&[*signature, *value]),
         HMIRStageOp::Escape(operand) => values(&[*operand]),
+    };
+    (op.path().to_string(), args)
+}
+
+fn comptime_parts(op: &HMIRComptimeOp) -> (String, Vec<Arg>) {
+    let args = match op {
+        HMIRComptimeOp::Error(message) => vec![Arg::Text(format!("{message:?}"))],
     };
     (op.path().to_string(), args)
 }

@@ -1,0 +1,43 @@
+#include <stdio.h>
+
+import std::{
+    optional,
+    memory::{allocation, allocator},
+    collections::vector,
+} as std;
+
+private:
+
+static u8 arena_buf[1024];
+static usize arena_used = 0;
+
+auto arena_alloc(usize size) -> std::opt(std::raw_allocation(8)) {
+    usize aligned = (arena_used + 7) & ~(usize)7;
+    if (aligned + size > 1024) return _::none();
+    void* ptr = &arena_buf[aligned];
+    arena_used = aligned + size;
+    return _::some((std::raw_allocation(8)) { .data = ptr, .size = size });
+}
+
+void arena_free(std::raw_allocation(8) alloc) {
+    @ownership.leak(alloc);
+}
+
+comptime auto arena_allocator() -> std::allocator(4) => {
+    .allocate = arena_alloc,
+    .deallocate = arena_free,
+    .realloc = _::none(),
+};
+
+public:
+
+int main() {
+    auto v = std::vector::new(int, .A = arena_allocator());
+    v |> std::vector::push(10);
+    v |> std::vector::push(20);
+    int total = *(v |> std::vector::get(0) |> std::opt::unwrap())
+        + *(v |> std::vector::get(1) |> std::opt::unwrap());
+    move v |> std::vector::drop();
+    printf("%d\n", total);
+    return 0;
+}

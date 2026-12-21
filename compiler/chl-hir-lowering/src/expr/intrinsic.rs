@@ -1,7 +1,7 @@
 use chl_hir::ast::expression::{HIRBinOp, HIRExprKind, HIRExpression};
 use chl_hmir::{
-    HMIRBinaryOp, HMIRBuiltinOp, HMIRCoerceMode, HMIRControlOp, HMIRInternalOp, HMIRMemberStep,
-    HMIROp, HMIROwnershipOp, HMIRTempOp, HMIRTypeOp, HMIRUnaryOp,
+    HMIRBinaryOp, HMIRBuiltinOp, HMIRCoerceMode, HMIRComptimeOp, HMIRControlOp, HMIRInternalOp,
+    HMIRMemberStep, HMIROp, HMIROwnershipOp, HMIRTempOp, HMIRTypeOp, HMIRUnaryOp,
     expr::HMIRExprID,
 };
 use chl_log::{
@@ -26,6 +26,7 @@ pub(crate) fn lower_intrinsic<'a>(
         "ownership" => lower_ownership_intrinsic(context, path, next, args, span)?.into(),
         "control" => lower_control_intrinsic(path, next, args, span)?.into(),
         "type" => lower_type_intrinsic(context, path, next, args, span)?.into(),
+        "comptime" => lower_comptime_intrinsic(path, next, args, span)?.into(),
         "internal" => lower_internal_intrinsic(context, path, next, args, span)?.into(),
         "temp" => lower_temp_intrinsic(context, path, next, args, span)?.into(),
         _ => {
@@ -290,6 +291,35 @@ fn lower_type_intrinsic<'a>(
     };
     let [arg] = exact_args(args, path, span)?;
     Ok(ctor(lower_expr(context, arg)?))
+}
+
+fn lower_comptime_intrinsic(
+    path: &CHLIdent,
+    next_path: &str,
+    args: &[HIRExpression],
+    span: &TokenRange,
+) -> CHLResult<HMIRComptimeOp> {
+    match next_path {
+        "error" => {
+            let [message] = exact_args(args, path, span)?;
+            match &message.kind {
+                HIRExprKind::StringLiteral { val, .. } => Ok(HMIRComptimeOp::Error(val.clone())),
+                _ => {
+                    let subject = format!("argument 1 of intrinsic '@{path}'");
+                    log_hir_error(
+                        &message.range,
+                        &typecheck::UNEXPECTED_KIND,
+                        (subject, "a string literal".into()),
+                    )
+                }
+            }
+        }
+        _ => log_hir_error(
+            span,
+            &parse::UNKNOWN_NAME,
+            ("comptime intrinsic".into(), format!("@{path}")),
+        ),
+    }
 }
 
 fn lower_internal_intrinsic<'a>(

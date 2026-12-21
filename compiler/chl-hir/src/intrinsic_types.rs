@@ -20,7 +20,7 @@ pub fn is_intrinsic_type(name: &str) -> bool {
     false
 }
 
-pub const INTRINSIC_IMPORTS: &[&str] = &["core/intrinsic/assertion.chl"];
+pub const INTRINSIC_IMPORTS: &[&str] = &["intrinsic/assertion.chl"];
 
 type IntrinsicTypeResolver = fn(&ArchitectureConfig) -> Option<HIRIntrinsicType>;
 

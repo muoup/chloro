@@ -118,7 +118,7 @@ fn build(project: &ProjectConfig, args: BuildArgs, selected: &[usize]) -> CHLRes
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
-        core_adapter: common.core_adapter,
+        core: common.core,
         verbose: common.verbose,
         dump: common.dump,
         module_mode: true,

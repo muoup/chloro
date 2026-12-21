@@ -1,0 +1,13 @@
+import std::{optional, collections::vector} as std;
+
+public:
+
+int make_sum() {
+    auto v = std::vector::new(int);
+    v |> std::vector::push(19);
+    v |> std::vector::push(23);
+    int total = *(v |> std::vector::get(0) |> std::opt::unwrap())
+        + *(v |> std::vector::get(1) |> std::opt::unwrap());
+    move v |> std::vector::drop();
+    return total;
+}

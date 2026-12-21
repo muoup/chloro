@@ -1,4 +1,4 @@
-import std::memory::{allocation, allocator, allocator::heap} as std;
+import std::{memory, memory::{allocation, allocator}} as std;
 
 #include <string.h>
 
@@ -8,7 +8,7 @@ comptime auto box::allocator_type(type T) -> type
     => std::allocator(@builtin.align_of(T));
 
 comptime auto box::default_allocator(type T) -> @type(box::allocator_type(T))
-    => std::heap_allocator(@builtin.align_of(T));
+    => std::default_allocator(@builtin.align_of(T));
 
 comptime type box(type T, std::allocator(@builtin.align_of(T)) A = box::default_allocator(T))
     where pre: (!@type.is_reference(T))

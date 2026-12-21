@@ -21,20 +21,13 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
         let kind = match string(lua, &kind, "target kind")?.as_str() {
             "executable" => TargetKind::Executable,
             "ffi-lib" => TargetKind::FfiLib,
-            "core-adapter" => TargetKind::CoreAdapter,
             other => {
                 return Err(fail(
                     lua,
-                    format!("unknown target kind '{other}', expected executable, ffi-lib, or core-adapter"),
+                    format!("unknown target kind '{other}', expected executable or ffi-lib"),
                 ));
             }
         };
-        if kind == TargetKind::CoreAdapter && matches!(name.as_str(), "hosted" | "bare") {
-            return Err(fail(
-                lua,
-                format!("core-adapter target name '{name}' is reserved for a built-in adapter"),
-            ));
-        }
 
         let mut borrowed = state.borrow_mut();
         let current = borrowed.current();
@@ -54,7 +47,6 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
             excludes: Vec::new(),
             headers: Vec::new(),
             ffi_includes: Vec::new(),
-            core_adapter: None,
             flags: CompilationFlags::default(),
         });
         Ok(TargetHandle { state: state.clone(), index })
@@ -99,46 +91,12 @@ impl UserData for TargetHandle {
             let prefix = prefix(lua, &alias)?;
             this.update(lua, |target| target.ffi_includes.push(FfiIncludeDraft { package, name, prefix }))
         });
-        methods.add_method("core_adapter", |lua, this, name: Value| {
-            let name = string(lua, &name, "core_adapter")?;
-            if name.is_empty() {
-                return Err(fail(lua, "core_adapter name cannot be empty"));
-            }
-            let (kind, target_name, already_set) = {
-                let state = this.state.borrow();
-                let target = state.owned_target(lua, this.index)?;
-                (target.kind, target.name.clone(), target.core_adapter.is_some())
-            };
-            if kind == TargetKind::CoreAdapter {
-                return Err(fail(
-                    lua,
-                    format!("core-adapter target '{target_name}' cannot select a core_adapter"),
-                ));
-            }
-            if already_set {
-                return Err(fail(
-                    lua,
-                    format!("core_adapter is declared more than once on target '{target_name}'"),
-                ));
-            }
-            this.update(lua, |target| target.core_adapter = Some(name))
-        });
         methods.add_method("flags", |lua, this, values: Variadic<Value>| {
             let mut parsed = Vec::with_capacity(values.len());
             for value in values {
                 parsed.push(string(lua, &value, "flags")?);
             }
-            let kind = {
-                let state = this.state.borrow();
-                state.owned_target(lua, this.index)?.kind
-            };
-            if kind == TargetKind::CoreAdapter {
-                let name = this.state.borrow().targets[this.index].name.clone();
-                return Err(fail(
-                    lua,
-                    format!("core-adapter target '{name}' cannot declare compilation flags"),
-                ));
-            }
+            this.state.borrow().owned_target(lua, this.index)?;
             let mut state = this.state.borrow_mut();
             let flags = &mut state.targets[this.index].flags;
             for flag in parsed {

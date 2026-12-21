@@ -212,6 +212,7 @@ impl Emitter<'_> {
                 let effect = matches!(
                     op,
                     HMIROp::ControlOp(_)
+                        | HMIROp::ComptimeOp(_)
                         | HMIROp::InternalOp(
                             HMIRInternalOp::Assert { .. }
                                 | HMIRInternalOp::Assume(_)

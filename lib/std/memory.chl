@@ -1,6 +1,12 @@
 #include <string.h>
 
+import std::memory::allocator as std;
+import core::memory as core;
+
 public:
+
+comptime auto default_allocator(usize minimum_alignment) -> std::allocator(minimum_alignment)
+    => core::default_allocator(minimum_alignment);
 
 void swap(comptime type T = _, comptime type U = _, T& val1, U& val2)
 where

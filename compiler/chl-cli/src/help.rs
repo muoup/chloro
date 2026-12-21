@@ -138,7 +138,7 @@ fn print_common_options() {
     println!("  --dump               Write intermediate compiler representations to .internal.");
     println!("  -Wexplicit-return    Reject reachable fallthrough in non-void functions.");
     println!("  -Wno-explicit-return Allow fallthrough (default). Overrides profile strictness.");
-    println!("  --core-adapter=<name> Select the core adapter (hosted or bare).");
+    println!("  --core=<name>        Select the core implementation (hosted or bare).");
     println!("  --freestanding       Compile in freestanding mode (__STDC_HOSTED__=0, no-builtins).");
     println!("  --nostdlib           Do not link standard system libraries or startup files.");
     println!("  --nostdinc           Do not search host system include directories.");

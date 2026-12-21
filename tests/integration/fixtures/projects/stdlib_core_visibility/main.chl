@@ -1,0 +1,5 @@
+import core::panic;
+
+int main() {
+    return 0;
+}

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use chl_log::{CHLResult, catalogue::driver as catalogue};
 use chl_pipeline_data::config::{
-    CompilationFlags, CoreAdapter, LinkEntry, ProfileConfig, ProjectConfig, TargetKind,
+    CompilationFlags, Core, LinkEntry, ProfileConfig, ProjectConfig, TargetKind,
 };
 use chl_pipeline_data::internal_storage::resource_path;
 use chl_pipeline_data::jobs::CompilationStep;
@@ -59,12 +59,10 @@ pub fn build(
         }
     }
 
-    let mut batches: Vec<((CoreAdapter, CompilationFlags), Vec<usize>)> = Vec::new();
+    let core = effective_core(base, project);
+    let mut batches: Vec<(CompilationFlags, Vec<usize>)> = Vec::new();
     for target in order {
-        let key = (
-            effective_core_adapter(base, project, target),
-            effective_flags(base, project, target),
-        );
+        let key = effective_flags(base, project, target);
         match batches.last_mut() {
             Some((current, targets)) if *current == key => targets.push(target),
             _ => batches.push((key, vec![target])),
@@ -73,8 +71,8 @@ pub fn build(
     let multi_batch = batches.len() > 1;
     let mut built = BTreeMap::new();
 
-    for ((adapter, flags), batch_targets) in batches {
-        let packages = ProjectPackages::new(project, &profile.settings, &profile_directory, adapter)?;
+    for (flags, batch_targets) in batches {
+        let packages = ProjectPackages::new(project, &profile.settings, &profile_directory, core)?;
 
         let mut config = base.clone();
         config.compiler.flags = flags.clone();
@@ -83,7 +81,7 @@ pub fn build(
             false => profile_directory.join("obj"),
             true => {
                 let mut hasher = DefaultHasher::new();
-                adapter.hash(&mut hasher);
+                core.hash(&mut hasher);
                 flags.hash(&mut hasher);
                 profile_directory
                     .join("obj")
@@ -94,7 +92,7 @@ pub fn build(
 
         let mut plans = Vec::new();
         for &target in &batch_targets {
-            let inputs = link_inputs(project, target);
+            let inputs = link_inputs(project, target, core);
             let roots = target_roots(project, &packages, &config, target, &inputs)?;
             plans.push(TargetPlan { target, inputs, roots });
         }
@@ -131,7 +129,6 @@ pub fn build(
             let kind = match target.kind {
                 TargetKind::Executable => "executable",
                 TargetKind::FfiLib => "ffi-lib",
-                TargetKind::CoreAdapter => unreachable!("core-adapter targets are not built directly"),
             };
             eprintln!("Building {kind} '{}' ({}, {} sources)", target.name, profile.name, plan.roots.len());
         }
@@ -162,17 +159,10 @@ pub fn build(
         .collect())
 }
 
-fn effective_core_adapter(
-    base: &BuildConfig,
-    project: &ProjectConfig,
-    target: usize,
-) -> CoreAdapter {
-    let target_config = &project.targets[target];
-    base.core_adapter
-        .or(target_config.core_adapter)
-        .or(project.packages[target_config.package].core_adapter)
-        .or(project.packages[0].core_adapter)
-        .unwrap_or(CoreAdapter::Hosted)
+fn effective_core(base: &BuildConfig, project: &ProjectConfig) -> Core {
+    base.core
+        .or(project.packages[0].core)
+        .unwrap_or(Core::Hosted)
 }
 
 fn effective_flags(
@@ -267,7 +257,6 @@ fn link_target(
                 .collect::<Vec<_>>();
             link_relocatable(&output, &own, &dependencies, &plan.inputs.links)?;
         }
-        TargetKind::CoreAdapter => unreachable!("core-adapter targets are not linked directly"),
     }
     Ok(output)
 }

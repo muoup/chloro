@@ -1,9 +1,12 @@
 use chl_hmir::{
-    HMIRBodyContext, HMIRInternalOp, HMIRVAOp,
+    HMIRBodyContext, HMIRComptimeOp, HMIRInternalOp, HMIRVAOp,
     expr::HMIRExprID,
     ty::{HMIRTypeID, HMIRTypeKind, PointerKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
 };
-use chl_log::{CHLResult, catalogue::typecheck};
+use chl_log::{
+    CHLResult,
+    catalogue::{mir, typecheck},
+};
 use chl_tokens::TokenRange;
 
 use crate::{
@@ -21,6 +24,26 @@ use crate::{
     log::hmir_error,
     value::HMIRValue,
 };
+
+pub(crate) fn eval_comptime(
+    context: &mut LocalLoweringContext,
+    span: &TokenRange,
+    op: &HMIRComptimeOp,
+) -> EvalResult<Evaluation<HMIRValue>> {
+    match op {
+        HMIRComptimeOp::Error(message) => {
+            if context.is_runtime() {
+                return Err(hmir_error(
+                    span,
+                    &typecheck::INVALID_CONTEXT,
+                    ("'@comptime.error'".into(), "a runtime context".into()),
+                )
+                .into());
+            }
+            Err(hmir_error(span, &mir::COMPTIME_ERROR, message.clone()).into())
+        }
+    }
+}
 
 pub(crate) fn eval_internal(
     context: &mut LocalLoweringContext,

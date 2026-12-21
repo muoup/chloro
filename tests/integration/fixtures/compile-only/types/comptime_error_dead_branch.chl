@@ -1,0 +1,10 @@
+comptime int unused_failure() {
+    @comptime.error("never evaluated");
+}
+
+int main() {
+    comptime if (false) {
+        @comptime.error("dead comptime branch");
+    }
+    return 0;
+}

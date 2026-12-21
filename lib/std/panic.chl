@@ -1,15 +1,11 @@
-import std::io::stdio;
-
-#include <stdlib.h>
+import core::panic;
 
 public:
 
 unreachable panic(const str ref* message) {
-    std::io::stdio::printf("PANIC: %s\n", message);
-    exit(1);
+    core::panic::panic(message);
 }
 
 unreachable todo(const str ref* message) {
-    std::io::stdio::printf("TODO: %s\n", message);
-    exit(1);
+    core::panic::panic(message);
 }

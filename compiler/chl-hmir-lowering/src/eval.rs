@@ -196,6 +196,9 @@ pub(crate) fn eval_expected(
                     })
                 }
             },
+            HMIROp::ComptimeOp(comptime) => {
+                expr::intrinsic::eval_comptime(context, span, comptime)
+            }
             HMIROp::InternalOp(internal) => {
                 expr::intrinsic::eval_internal(context, body, span, internal)
             }

@@ -1,0 +1,8 @@
+/* CHL-ERROR: a string literal */
+comptime int fail_dynamic(const char* msg) {
+    @comptime.error(msg);
+}
+
+int main() {
+    return 0;
+}

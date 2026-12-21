@@ -93,7 +93,7 @@ pub fn compiler_config(
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
-        core_adapter: None,
+        core: None,
     };
     (config, package)
 }

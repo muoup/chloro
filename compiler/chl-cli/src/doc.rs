@@ -53,7 +53,7 @@ pub(crate) fn document(args: DocArgs) -> CHLResult<()> {
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
-        core_adapter: None,
+        core: None,
     });
 
     let failures = Pipeline::new(&context, CompilationStep::HMIR)

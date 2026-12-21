@@ -1,9 +1,9 @@
 import std::{
     optional, panic, functional, 
     collections::span, collections::vector, 
+    memory,
     memory::{
-        allocation, allocator, 
-        allocator::heap
+        allocation, allocator
     }
 } as std;
 
@@ -12,7 +12,7 @@ import std::{
 public:
 
 comptime type string::allocator_type() = std::allocator(1);
-comptime auto string::default_allocator() -> @type(string::allocator_type) => std::heap_allocator(1);
+comptime auto string::default_allocator() -> @type(string::allocator_type) => std::default_allocator(1);
 
 comptime type string(string::allocator_type A = string::default_allocator())
     = @strong std::vector(u8, .A = A);

@@ -1,0 +1,7 @@
+import std::memory::allocator as std;
+
+public:
+
+comptime auto default_allocator(usize minimum_alignment) -> std::allocator(minimum_alignment) {
+    @comptime.error("bare core does not provide a default allocator");
+}

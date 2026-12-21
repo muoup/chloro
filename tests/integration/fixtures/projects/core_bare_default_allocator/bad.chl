@@ -1,0 +1,7 @@
+import std::collections::vector as std;
+
+int main() {
+    auto v = std::vector::new(int);
+    move v |> std::vector::drop();
+    return 0;
+}

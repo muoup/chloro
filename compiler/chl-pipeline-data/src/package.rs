@@ -18,7 +18,7 @@ pub struct PackageId(u32);
 impl PackageId {
     pub const STD: Self = Self(0);
     pub const CORE: Self = Self(1);
-    pub const CORE_ADAPTER: Self = Self(2);
+    pub const INTRINSIC: Self = Self(2);
 }
 
 #[derive(Debug, Clone)]
@@ -62,12 +62,12 @@ pub struct Packages {
 }
 
 impl Packages {
-    pub fn new(defines: Vec<(String, String)>, core_adapter: Option<PathBuf>) -> Self {
+    pub fn new(defines: Vec<(String, String)>, core_path: Option<PathBuf>) -> Self {
         let std = CHLIdent::new("std");
         let core = CHLIdent::new("core");
-        let adapter = CHLIdent::new("core_adapter");
-        let adapter_root = core_adapter
-            .unwrap_or_else(|| PathBuf::from(chl_library_directory("core/adapters/hosted")));
+        let intrinsic = CHLIdent::new("intrinsic");
+        let core_root = core_path
+            .unwrap_or_else(|| PathBuf::from(chl_library_directory("core/hosted")));
         Self {
             packages: vec![
                 Package {
@@ -76,23 +76,23 @@ impl Packages {
                         (core.clone(), PackageId::CORE),
                     ],
                     defines: defines.clone(),
-                    ..Package::new(Some(std), PathBuf::from(chl_library_directory("std")))
+                    ..Package::new(Some(std.clone()), PathBuf::from(chl_library_directory("std")))
                 },
                 Package {
                     mounts: vec![
                         (core.clone(), PackageId::CORE),
-                        (adapter.clone(), PackageId::CORE_ADAPTER),
+                        (std, PackageId::STD),
                     ],
                     defines: defines.clone(),
-                    ..Package::new(Some(core.clone()), PathBuf::from(chl_library_directory("core")))
+                    ..Package::new(Some(core.clone()), core_root)
                 },
                 Package {
                     mounts: vec![
-                        (adapter.clone(), PackageId::CORE_ADAPTER),
+                        (intrinsic.clone(), PackageId::INTRINSIC),
                         (core, PackageId::CORE),
                     ],
                     defines,
-                    ..Package::new(Some(adapter), adapter_root)
+                    ..Package::new(Some(intrinsic), PathBuf::from(chl_library_directory("intrinsic")))
                 },
             ],
         }
@@ -102,9 +102,9 @@ impl Packages {
         source_root: PathBuf,
         includes: Vec<IncludeRoot>,
         defines: Vec<(String, String)>,
-        core_adapter: Option<PathBuf>,
+        core_path: Option<PathBuf>,
     ) -> (Self, PackageId) {
-        let mut packages = Self::new(defines.clone(), core_adapter);
+        let mut packages = Self::new(defines.clone(), core_path);
         let root = packages.push(Package {
             mounts: vec![
                 (CHLIdent::new("std"), PackageId::STD),

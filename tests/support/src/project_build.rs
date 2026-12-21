@@ -44,10 +44,13 @@ impl ProjectBuild {
 
     pub fn ffi_lib(&self, target: &str) -> Option<FfiLibArtifact> {
         let index = self.project.target(target)?;
+        let core = self.project.packages[0]
+            .core
+            .unwrap_or(chl_pipeline_data::config::Core::Hosted);
         (self.project.targets[index].kind == TargetKind::FfiLib).then(|| FfiLibArtifact {
             object: artifact_path(&self.project, &self.profile_directory, index),
             headers: header_directory(&self.project, &self.profile_directory, index),
-            links: link_inputs(&self.project, index).links,
+            links: link_inputs(&self.project, index, core).links,
         })
     }
 }
@@ -83,7 +86,7 @@ fn build(
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
-        core_adapter: None,
+        core: None,
         verbose: false,
         dump: false,
         module_mode: true,

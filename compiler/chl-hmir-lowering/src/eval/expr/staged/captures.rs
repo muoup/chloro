@@ -241,6 +241,7 @@ impl Locals<'_> {
                     }
                     HMIRStageOp::Escape(value) => children.push(*value),
                 },
+                HMIROp::ComptimeOp(_) => {}
                 HMIROp::InternalOp(internal) => match internal {
                     HMIRInternalOp::Assert { condition, .. } | HMIRInternalOp::Assume(condition) => {
                         children.push(*condition);

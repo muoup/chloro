@@ -1,0 +1,10 @@
+[[error]]
+targets = ["bad_app"]
+code = "M0041"
+
+[[build]]
+targets = ["ok_app"]
+
+[[run]]
+target = "ok_app"
+stdout = "30\n"

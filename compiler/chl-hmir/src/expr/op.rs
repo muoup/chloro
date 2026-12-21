@@ -15,6 +15,7 @@ pub enum HMIROp {
     OwnershipOp(HMIROwnershipOp),
     AggregateOp(HMIRAggregateOp),
     StageOp(HMIRStageOp),
+    ComptimeOp(HMIRComptimeOp),
     InternalOp(HMIRInternalOp),
     VAOp(HMIRVAOp),
     TempOp(HMIRTempOp),
@@ -58,6 +59,11 @@ pub enum HMIRStageOp {
         value: HMIRExprID,
     },
     Escape(HMIRExprID),
+}
+
+#[derive(Debug, Clone)]
+pub enum HMIRComptimeOp {
+    Error(String),
 }
 
 #[derive(Debug, Clone)]
@@ -148,6 +154,14 @@ impl HMIRStageOp {
     }
 }
 
+impl HMIRComptimeOp {
+    pub fn path(&self) -> &'static str {
+        match self {
+            Self::Error(_) => "comptime.error",
+        }
+    }
+}
+
 impl HMIRInternalOp {
     pub fn path(&self) -> &'static str {
         match self {
@@ -233,6 +247,12 @@ impl From<HMIROwnershipOp> for HMIROp {
 impl From<HMIRStageOp> for HMIROp {
     fn from(value: HMIRStageOp) -> Self {
         HMIROp::StageOp(value)
+    }
+}
+
+impl From<HMIRComptimeOp> for HMIROp {
+    fn from(value: HMIRComptimeOp) -> Self {
+        HMIROp::ComptimeOp(value)
     }
 }
 

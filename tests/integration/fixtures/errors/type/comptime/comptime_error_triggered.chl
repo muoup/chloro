@@ -1,0 +1,7 @@
+/* CHL-ERROR: custom failure message */
+int main() {
+    comptime if (true) {
+        @comptime.error("custom failure message");
+    }
+    return 0;
+}

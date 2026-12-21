@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use chl_pipeline_data::config::{LinkEntry, ProjectConfig};
+use chl_pipeline_data::config::{Core, LinkEntry, ProjectConfig};
 
 pub struct LinkInputs {
     pub own_objects: Vec<PathBuf>,
@@ -10,13 +10,20 @@ pub struct LinkInputs {
     pub links: Vec<LinkEntry>,
 }
 
-pub fn link_inputs(project: &ProjectConfig, target: usize) -> LinkInputs {
+pub fn link_inputs(project: &ProjectConfig, target: usize, core: Core) -> LinkInputs {
     let package = project.targets[target].package;
-    let dependencies = project
+    let mut dependencies = project
         .dep_closure(package)
         .into_iter()
         .filter(|other| *other != package)
         .collect::<Vec<_>>();
+    if let Core::Package(core_package) = core {
+        for dep in project.dep_closure(core_package) {
+            if dep != package && !dependencies.contains(&dep) {
+                dependencies.push(dep);
+            }
+        }
+    }
     let ffi_libs = project.targets[target]
         .ffi_includes
         .iter()
@@ -32,7 +39,7 @@ pub fn link_inputs(project: &ProjectConfig, target: usize) -> LinkInputs {
         extend_unique(&mut links, &project.packages[index].links);
     }
     for &ffi_lib in &ffi_libs {
-        extend_unique(&mut links, &link_inputs(project, ffi_lib).links);
+        extend_unique(&mut links, &link_inputs(project, ffi_lib, core).links);
     }
     LinkInputs {
         own_objects: project.packages[package].objects.clone(),

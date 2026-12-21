@@ -84,12 +84,12 @@ fn file_config(
         .iter()
         .map(|path| IncludeRoot::directory(resolve_invocation_path(&working_directory, path), None))
         .collect();
-    let core_adapter_path = args.common.core_adapter.and_then(|adapter| adapter.builtin_path());
+    let core_path = args.common.core.and_then(|core| core.builtin_path());
     let (packages, package) = Packages::standalone(
         working_directory,
         includes,
         args.predefined_macros.clone(),
-        core_adapter_path,
+        core_path,
     );
 
     let config = BuildConfig {
@@ -106,7 +106,7 @@ fn file_config(
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
-        core_adapter: args.common.core_adapter,
+        core: args.common.core,
     };
     (config, package)
 }

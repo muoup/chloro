@@ -3,15 +3,6 @@ import std::{
     memory::allocator
 } as std;
 
-extern "C":
-
-#ifdef _WIN32
-void* _aligned_malloc(usize size, usize alignment);
-void _aligned_free(void* pointer);
-#else
-int posix_memalign(void** pointer, usize alignment, usize size);
-#endif
-
 public:
 
 comptime type raw_allocation(usize minimum_alignment) = struct : @nodrop {

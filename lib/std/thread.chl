@@ -3,7 +3,7 @@
 
 import std::{
     optional, math,
-    memory, memory::{allocation, allocator, allocator::heap},
+    memory, memory::{allocation, allocator},
 } as std;
 
 import std::platform::posix::error as std::posix;
@@ -17,7 +17,7 @@ comptime type thread::allocator(comptime type call_arg, comptime type return_arg
 
 comptime auto thread::default_allocator(comptime type call_arg, comptime type return_arg)
     -> @type(thread::allocator(call_arg, return_arg))
-    => std::heap_allocator(thread::necessary_alignment(call_arg, return_arg));
+    => std::default_allocator(thread::necessary_alignment(call_arg, return_arg));
 
 public:
 

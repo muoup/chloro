@@ -1,0 +1,9 @@
+#include <stdio.h>
+
+import bare_lib::helper;
+import core::memory;
+
+int main() {
+    printf("%d\n", bare_lib::helper::make_sum());
+    return 0;
+}

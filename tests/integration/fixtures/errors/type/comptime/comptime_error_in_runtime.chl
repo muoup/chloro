@@ -1,0 +1,5 @@
+/* CHL-ERROR: '@comptime.error' cannot be used in a runtime context */
+int main() {
+    @comptime.error("not allowed in runtime");
+    return 0;
+}

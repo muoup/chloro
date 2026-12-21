@@ -1,5 +1,5 @@
 use chl_pipeline::project::packages::ProjectPackages;
-use chl_pipeline_data::config::{load_project, CoreAdapter, CONFIG_FILE, DEBUG_PROFILE};
+use chl_pipeline_data::config::{load_project, Core, CONFIG_FILE, DEBUG_PROFILE};
 use chl_pipeline_data::package::{Package, PackageId, Packages};
 use chl_pipeline_data::{CompilationUnit, CompilerBackend, CompilerConfig};
 use std::path::{Path, PathBuf};
@@ -84,8 +84,8 @@ pub fn load_project_settings(project_root: &Path) -> Result<ProjectSettings, Str
         .profile(DEBUG_PROFILE)
         .expect("every project has the debug profile");
     let profile_directory = project_root.join(".internal").join(&profile.name);
-    let core_adapter = project.packages[0].core_adapter.unwrap_or(CoreAdapter::Hosted);
-    let packages = ProjectPackages::new(&project, &profile.settings, &profile_directory, core_adapter)
+    let core = project.packages[0].core.unwrap_or(Core::Hosted);
+    let packages = ProjectPackages::new(&project, &profile.settings, &profile_directory, core)
         .map_err(|error| error.message())?;
     let backend = profile.settings.backend.unwrap_or(CompilerBackend::Cranelift);
     Ok(ProjectSettings {

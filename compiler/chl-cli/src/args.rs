@@ -2,7 +2,7 @@ use crate::log::error;
 use chl_log::CHLResult;
 
 use chl_pipeline_data::config::{
-    parse_code_model, parse_reloc_model, CompilationFlags, CoreAdapter, ProfileSettings,
+    parse_code_model, parse_reloc_model, CompilationFlags, Core, ProfileSettings,
 };
 use chl_pipeline_data::{CompilerBackend, CompilerConfig, OptimizationLevel};
 
@@ -63,7 +63,7 @@ pub struct CommonArgs {
     pub settings: ProfileSettings,
     pub verbose: bool,
     pub dump: bool,
-    pub core_adapter: Option<CoreAdapter>,
+    pub core: Option<Core>,
     pub flags: CompilationFlags,
 }
 
@@ -120,18 +120,18 @@ fn parse_common_flags(
             continue;
         }
 
-        if let Some(value) = arg.strip_prefix("--core-adapter=") {
-            common.core_adapter = Some(
-                CoreAdapter::parse_builtin(value).map_err(|msg| error(msg, Some(topic)))?,
+        if let Some(value) = arg.strip_prefix("--core=") {
+            common.core = Some(
+                Core::parse_builtin(value).map_err(|msg| error(msg, Some(topic)))?,
             );
             continue;
         }
-        if arg == "--core-adapter" {
+        if arg == "--core" {
             let value = args_iter.next().ok_or_else(|| {
-                error("option '--core-adapter' requires a value (hosted or bare)", Some(topic))
+                error("option '--core' requires a value (hosted or bare)", Some(topic))
             })?;
-            common.core_adapter = Some(
-                CoreAdapter::parse_builtin(&value).map_err(|msg| error(msg, Some(topic)))?,
+            common.core = Some(
+                Core::parse_builtin(&value).map_err(|msg| error(msg, Some(topic)))?,
             );
             continue;
         }

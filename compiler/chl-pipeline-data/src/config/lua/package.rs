@@ -1,15 +1,20 @@
 use std::path::Path;
 
-use mlua::{Lua, Result, Value, Variadic};
+use mlua::{Lua, Result, UserData, Value, Variadic};
 
 use super::state::{PackageDraft, Shared};
 use super::values::{define, fail, identifier, links, string};
 use super::{global, run_file};
 use crate::config::CONFIG_FILE;
-use crate::config::schema::{IncludeSpec, IncludeSpecSource, Mount, MountTarget};
+use crate::config::schema::{Core, IncludeSpec, IncludeSpecSource, Mount, MountTarget};
 
-const RESERVED_PACKAGES: &[&str] = &["std", "core", "core_adapter"];
+const RESERVED_PACKAGES: &[&str] = &["std", "core", "intrinsic"];
 const GLOB_CHARACTERS: &[char] = &['*', '?', '['];
+
+#[derive(Clone, Copy)]
+struct BuiltinCoreHandle(Core);
+
+impl UserData for BuiltinCoreHandle {}
 
 pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
     global(lua, state, "package", |lua, state, name: Value| declare_name(lua, state, &name))?;
@@ -52,21 +57,17 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
     global(lua, state, "dep", |lua, state, (path, prefix): (Value, Value)| {
         dep(lua, state, &path, &prefix)
     })?;
-    global(lua, state, "stdlib", |lua, state, prefix: Value| {
-        mount(lua, state, &prefix, MountTarget::Std)
-    })?;
-    global(lua, state, "core_adapter", |lua, state, name: Value| {
-        let name = string(lua, &name, "core_adapter")?;
-        if name.is_empty() {
-            return Err(fail(lua, "core_adapter name cannot be empty"));
+    global(lua, state, "stdlib", |lua, state, (std_prefix, core_prefix): (Value, Value)| {
+        mount(lua, state, &std_prefix, MountTarget::Std)?;
+        if !matches!(core_prefix, Value::Nil) {
+            mount(lua, state, &core_prefix, MountTarget::Core)?;
         }
-        let mut state = state.borrow_mut();
-        let package = state.package();
-        if package.core_adapter.is_some() {
-            return Err(fail(lua, "core_adapter is declared more than once"));
-        }
-        package.core_adapter = Some(name);
         Ok(())
+    })?;
+    global(lua, state, "hosted", |_, _, ()| Ok(BuiltinCoreHandle(Core::Hosted)))?;
+    global(lua, state, "bare", |_, _, ()| Ok(BuiltinCoreHandle(Core::Bare)))?;
+    global(lua, state, "core", |lua, state, value: Value| {
+        declare_core(lua, state, &value)
     })?;
     global(lua, state, "flags", |lua, state, values: Variadic<Value>| {
         let mut parsed = Vec::with_capacity(values.len());
@@ -147,6 +148,47 @@ fn declare_name(lua: &Lua, state: &Shared, name: &Value) -> Result<()> {
         return Err(fail(lua, "package is declared more than once"));
     }
     package.name = Some(name);
+    Ok(())
+}
+
+fn declare_core(lua: &Lua, state: &Shared, value: &Value) -> Result<()> {
+    let builtin = match value {
+        Value::UserData(userdata) => Some(
+            userdata
+                .borrow::<BuiltinCoreHandle>()
+                .map_err(|_| fail(lua, "core expects hosted(), bare(), or a package path string"))?
+                .0,
+        ),
+        Value::String(_) => None,
+        _ => {
+            return Err(fail(
+                lua,
+                "core expects hosted(), bare(), or a package path string",
+            ));
+        }
+    };
+    if state.borrow().current() != 0 {
+        return Ok(());
+    }
+    if state.borrow().packages[0].core.is_some() {
+        return Err(fail(lua, "core is declared more than once"));
+    }
+    let selected = match builtin {
+        Some(core) => core,
+        None => {
+            let index = resolve(lua, state, value, "core")?;
+            let borrowed = state.borrow();
+            let label = borrowed.packages[index].label();
+            if index == 0 {
+                return Err(fail(lua, "a package cannot be its own core"));
+            }
+            if borrowed.packages[index].library.is_none() {
+                return Err(fail(lua, format!("{label} declares no library() to use as core")));
+            }
+            Core::Package(index)
+        }
+    };
+    state.borrow_mut().packages[0].core = Some(selected);
     Ok(())
 }
 
