@@ -5,6 +5,7 @@ use chl_doc::{
     model::Documentation,
 };
 use chl_log::CHLResult;
+use chl_pipeline::project::packages::standalone;
 use chl_pipeline::pipeline::{FailurePolicy, Pipeline};
 use chl_pipeline_data::{
     jobs::CompilationStep,
@@ -31,7 +32,7 @@ pub(crate) fn document(args: DocArgs) -> CHLResult<()> {
         true => (path.clone(), sources_under(&path)?),
         false => (path.parent().unwrap_or(&path).to_path_buf(), vec![path.clone()]),
     };
-    let (packages, package) = packages(&root);
+    let (packages, package) = packages(&root)?;
     let units = files
         .iter()
         .filter_map(|file| packages.unit(package, file))
@@ -53,7 +54,6 @@ pub(crate) fn document(args: DocArgs) -> CHLResult<()> {
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
-        core: None,
     });
 
     let failures = Pipeline::new(&context, CompilationStep::HMIR)
@@ -120,12 +120,13 @@ fn modules(
 }
 
 // The standard library documents itself under its own name; anything else is a standalone package
-fn packages(root: &Path) -> (Packages, PackageId) {
-    let packages = Packages::new(vec![], None);
-    match packages.owner(root) {
-        Some(id) => (packages, id),
-        None => Packages::standalone(root.to_path_buf(), vec![], vec![], None),
-    }
+fn packages(root: &Path) -> CHLResult<(Packages, PackageId)> {
+    let (packages, fallback) = standalone(root.to_path_buf(), vec![], vec![], None)?;
+    let id = packages.ids().find(|id| {
+        let package = packages.get(*id);
+        package.builtin && root.starts_with(&package.source_root)
+    }).unwrap_or(fallback);
+    Ok((packages, id))
 }
 
 fn sources_under(directory: &Path) -> CHLResult<Vec<PathBuf>> {

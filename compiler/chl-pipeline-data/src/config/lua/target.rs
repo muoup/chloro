@@ -30,7 +30,7 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
         };
 
         let mut borrowed = state.borrow_mut();
-        let current = borrowed.current();
+        let current = borrowed.current;
         let duplicate = borrowed
             .targets
             .iter()

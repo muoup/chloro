@@ -1,20 +1,15 @@
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
-use mlua::{Lua, Result, UserData, Value, Variadic};
+use chl_namespace::chl_library_directory;
+use mlua::{Lua, Result, Value, Variadic};
 
-use super::state::{PackageDraft, Shared};
-use super::values::{define, fail, identifier, links, string};
-use super::{global, run_file};
 use crate::config::CONFIG_FILE;
-use crate::config::schema::{Core, IncludeSpec, IncludeSpecSource, Mount, MountTarget};
+use crate::config::lua::global;
+use crate::config::lua::state::{Dependency, Shared};
+use crate::config::lua::values::{define, fail, identifier, links, string};
+use crate::config::schema::{IncludeSpec, IncludeSpecSource};
 
-const RESERVED_PACKAGES: &[&str] = &["std", "core", "intrinsic"];
 const GLOB_CHARACTERS: &[char] = &['*', '?', '['];
-
-#[derive(Clone, Copy)]
-struct BuiltinCoreHandle(Core);
-
-impl UserData for BuiltinCoreHandle {}
 
 pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
     global(lua, state, "package", |lua, state, name: Value| declare_name(lua, state, &name))?;
@@ -54,20 +49,29 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
         state.borrow_mut().package().objects.extend(paths);
         Ok(())
     })?;
-    global(lua, state, "dep", |lua, state, (path, prefix): (Value, Value)| {
-        dep(lua, state, &path, &prefix)
-    })?;
-    global(lua, state, "stdlib", |lua, state, (std_prefix, core_prefix): (Value, Value)| {
-        mount(lua, state, &std_prefix, MountTarget::Std)?;
-        if !matches!(core_prefix, Value::Nil) {
-            mount(lua, state, &core_prefix, MountTarget::Core)?;
+    global(lua, state, "builtin", |lua, _, name: Value| {
+        let name = string(lua, &name, "builtin")?;
+        if name.is_empty() || Path::new(&name).components().any(|part| !matches!(part, Component::Normal(_))) {
+            return Err(fail(lua, "builtin expects a relative library path"));
         }
-        Ok(())
+        Ok(chl_library_directory(&name))
     })?;
-    global(lua, state, "hosted", |_, _, ()| Ok(BuiltinCoreHandle(Core::Hosted)))?;
-    global(lua, state, "bare", |_, _, ()| Ok(BuiltinCoreHandle(Core::Bare)))?;
-    global(lua, state, "core", |lua, state, value: Value| {
-        declare_core(lua, state, &value)
+    global(lua, state, "hosted", |_, _, ()| Ok(chl_library_directory("core")))?;
+    global(lua, state, "bare", |_, _, ()| Ok(chl_library_directory("core/bare")))?;
+    global(lua, state, "dep", |lua, state, (path, prefix, replacement): (Value, Value, Value)| {
+        let package = resolve(lua, state, &path, "dep")?;
+        dep(lua, state, package, prefix, replacement)
+    })?;
+    global(lua, state, "stdlib", |lua, state, (prefix, extra): (Value, Value)| {
+        if !extra.is_nil() {
+            return Err(fail(lua, "stdlib accepts only a prefix, use core(prefix, override) to depend on core"));
+        }
+        let package = builtin(state, "std")?;
+        dep(lua, state, package, prefix, Value::Nil)
+    })?;
+    global(lua, state, "core", |lua, state, (prefix, replacement): (Value, Value)| {
+        let package = builtin(state, "core")?;
+        dep(lua, state, package, prefix, replacement)
     })?;
     global(lua, state, "flags", |lua, state, values: Variadic<Value>| {
         let mut parsed = Vec::with_capacity(values.len());
@@ -84,65 +88,27 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn load(lua: &Lua, state: &Shared, path: &Path) -> Result<usize> {
-    let existing = state.borrow().packages.iter().position(|package| package.script == path);
-    if let Some(index) = existing {
-        if state.borrow().stack.contains(&index) {
-            return Err(fail(lua, format!("dependency cycle through '{}'", path.display())));
-        }
-        return Ok(index);
-    }
+pub(super) fn builtin(state: &Shared, name: &str) -> Result<usize> {
+    let script = script(PathBuf::from(chl_library_directory(name)))?;
+    Ok(state.borrow_mut().intern(script))
+}
 
-    let index = {
-        let mut state = state.borrow_mut();
-        state.packages.push(PackageDraft::new(path.to_path_buf()));
-        let index = state.packages.len() - 1;
-        state.stack.push(index);
-        index
-    };
-    let result = run_file(lua, path);
-    state.borrow_mut().stack.pop();
-    result?;
-
-    if state.borrow().packages[index].name.is_none() {
-        return Err(fail(
-            lua,
-            format!("'{}' does not declare its package with package(\"name\")", path.display()),
-        ));
-    }
-    Ok(index)
+pub(super) fn script(path: PathBuf) -> Result<PathBuf> {
+    let path = if path.is_dir() { path.join(CONFIG_FILE) } else { path };
+    path.canonicalize().map_err(|error| {
+        mlua::Error::runtime(format!("cannot resolve package '{}': {error}", path.display()))
+    })
 }
 
 pub(super) fn resolve(lua: &Lua, state: &Shared, path: &Value, what: &str) -> Result<usize> {
-    let relative = string(lua, path, what)?;
-    let path = state.borrow().directory().join(&relative);
-    let path = match path.is_dir() {
-        true => path.join(CONFIG_FILE),
-        false => path,
-    };
-    let path = path
-        .canonicalize()
-        .map_err(|error| fail(lua, format!("cannot resolve package '{relative}': {error}")))?;
-    let current = state.borrow().current();
-    let own = state.borrow().packages[current].script == path;
-    match own {
-        true => Ok(current),
-        false => load(lua, state, &path),
-    }
+    let path = state.borrow().directory().join(string(lua, path, what)?);
+    let script = script(path).map_err(|error| fail(lua, error))?;
+    Ok(state.borrow_mut().intern(script))
 }
 
 fn declare_name(lua: &Lua, state: &Shared, name: &Value) -> Result<()> {
     let name = identifier(lua, name, "package name")?;
-    if RESERVED_PACKAGES.contains(&name.as_str()) {
-        return Err(fail(lua, format!("package name '{name}' is reserved")));
-    }
     let mut state = state.borrow_mut();
-    if let Some(other) = state.packages.iter().find(|package| package.name.as_ref() == Some(&name)) {
-        return Err(fail(
-            lua,
-            format!("package name '{name}' is already declared by '{}'", other.script.display()),
-        ));
-    }
     let package = state.package();
     if package.name.is_some() {
         return Err(fail(lua, "package is declared more than once"));
@@ -151,79 +117,25 @@ fn declare_name(lua: &Lua, state: &Shared, name: &Value) -> Result<()> {
     Ok(())
 }
 
-fn declare_core(lua: &Lua, state: &Shared, value: &Value) -> Result<()> {
-    let builtin = match value {
-        Value::UserData(userdata) => Some(
-            userdata
-                .borrow::<BuiltinCoreHandle>()
-                .map_err(|_| fail(lua, "core expects hosted(), bare(), or a package path string"))?
-                .0,
-        ),
-        Value::String(_) => None,
-        _ => {
-            return Err(fail(
-                lua,
-                "core expects hosted(), bare(), or a package path string",
-            ));
-        }
+fn dep(lua: &Lua, state: &Shared, package: usize, prefix: Value, replacement: Value) -> Result<()> {
+    let prefix = match prefix {
+        Value::Nil => None,
+        value => Some(identifier(lua, &value, "module prefix")?),
     };
-    if state.borrow().current() != 0 {
-        return Ok(());
-    }
-    if state.borrow().packages[0].core.is_some() {
-        return Err(fail(lua, "core is declared more than once"));
-    }
-    let selected = match builtin {
-        Some(core) => core,
-        None => {
-            let index = resolve(lua, state, value, "core")?;
-            let borrowed = state.borrow();
-            let label = borrowed.packages[index].label();
-            if index == 0 {
-                return Err(fail(lua, "a package cannot be its own core"));
-            }
-            if borrowed.packages[index].library.is_none() {
-                return Err(fail(lua, format!("{label} declares no library() to use as core")));
-            }
-            Core::Package(index)
-        }
+    let forced = state.borrow().core_override;
+    let replacement = match (forced, replacement) {
+        (Some((from, to)), _) if package == from => Some(to),
+        (_, Value::Nil) => None,
+        (_, path) => Some(resolve(lua, state, &path, "dependency replacement")?),
     };
-    state.borrow_mut().packages[0].core = Some(selected);
-    Ok(())
-}
-
-fn dep(lua: &Lua, state: &Shared, path: &Value, prefix: &Value) -> Result<()> {
-    let index = resolve(lua, state, path, "dep")?;
+    let mut state = state.borrow_mut();
+    let draft = state.package();
+    if let Some(prefix) = &prefix
+        && draft.deps.iter().any(|dep| dep.prefix.as_ref() == Some(prefix))
     {
-        let mut borrowed = state.borrow_mut();
-        let current = borrowed.current();
-        let label = borrowed.packages[index].label();
-        if index == current {
-            return Err(fail(lua, "a package cannot depend on itself"));
-        }
-        if borrowed.packages[index].library.is_none() {
-            return Err(fail(lua, format!("{label} declares no library() to depend on")));
-        }
-        let package = borrowed.package();
-        if package.deps.contains(&index) {
-            return Err(fail(lua, format!("{label} is a dependency more than once")));
-        }
-        package.deps.push(index);
-    }
-    match prefix {
-        Value::Nil => Ok(()),
-        prefix => mount(lua, state, prefix, MountTarget::Package(index)),
-    }
-}
-
-fn mount(lua: &Lua, state: &Shared, prefix: &Value, target: MountTarget) -> Result<()> {
-    let prefix = identifier(lua, prefix, "module prefix")?;
-    let mut borrowed = state.borrow_mut();
-    let package = borrowed.package();
-    if package.mounts.iter().any(|mount| mount.prefix == prefix) {
         return Err(fail(lua, format!("module prefix '{prefix}' is mounted more than once")));
     }
-    package.mounts.push(Mount { prefix, target });
+    draft.deps.push(Dependency { package, prefix, replacement });
     Ok(())
 }
 

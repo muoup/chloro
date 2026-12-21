@@ -13,7 +13,7 @@ struct LibraryHandle {
 pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
     global(lua, state, "library", |lua, state, ()| {
         let mut borrowed = state.borrow_mut();
-        let package = borrowed.current();
+        let package = borrowed.current;
         let draft = borrowed.package();
         if draft.library.is_some() {
             return Err(fail(lua, "library() is declared more than once"));
@@ -30,7 +30,7 @@ impl LibraryHandle {
             .map(|value| string(lua, value, what))
             .collect::<Result<Vec<_>>>()?;
         let mut state = self.state.borrow_mut();
-        if state.current() != self.package {
+        if state.current != self.package {
             return Err(fail(lua, "a library belongs to another package and cannot be changed here"));
         }
         let library = state.packages[self.package].library.as_mut().expect("library handles exist once declared");

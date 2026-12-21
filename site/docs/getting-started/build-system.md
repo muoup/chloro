@@ -14,4 +14,4 @@ chloro build
 chloro run
 ```
 
-For the full `chl.lua` reference — packages, profiles, targets (`executable`, `ffi-lib`, `core-adapter`), libraries, and freestanding flags — see the [Build System specification](../spec/build-system.md). For generating and linking C headers, see [Libraries and C Interop](./c-interop.md).
+For the full `chl.lua` reference — packages, profiles, targets (`executable`, `ffi-lib`), libraries, and freestanding flags — see the [Build System specification](../spec/build-system.md). For generating and linking C headers, see [Libraries and C Interop](./c-interop.md).

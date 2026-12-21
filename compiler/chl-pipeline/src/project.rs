@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use chl_log::{CHLResult, catalogue::driver as catalogue};
 use chl_pipeline_data::config::{
-    CompilationFlags, Core, LinkEntry, ProfileConfig, ProjectConfig, TargetKind,
+    CompilationFlags, LinkEntry, ProfileConfig, ProjectConfig, TargetKind,
 };
 use chl_pipeline_data::internal_storage::resource_path;
 use chl_pipeline_data::jobs::CompilationStep;
@@ -59,7 +59,6 @@ pub fn build(
         }
     }
 
-    let core = effective_core(base, project);
     let mut batches: Vec<(CompilationFlags, Vec<usize>)> = Vec::new();
     for target in order {
         let key = effective_flags(base, project, target);
@@ -72,7 +71,7 @@ pub fn build(
     let mut built = BTreeMap::new();
 
     for (flags, batch_targets) in batches {
-        let packages = ProjectPackages::new(project, &profile.settings, &profile_directory, core)?;
+        let packages = ProjectPackages::new(project, &profile.settings, &profile_directory)?;
 
         let mut config = base.clone();
         config.compiler.flags = flags.clone();
@@ -81,7 +80,6 @@ pub fn build(
             false => profile_directory.join("obj"),
             true => {
                 let mut hasher = DefaultHasher::new();
-                core.hash(&mut hasher);
                 flags.hash(&mut hasher);
                 profile_directory
                     .join("obj")
@@ -92,7 +90,7 @@ pub fn build(
 
         let mut plans = Vec::new();
         for &target in &batch_targets {
-            let inputs = link_inputs(project, target, core);
+            let inputs = link_inputs(project, target);
             let roots = target_roots(project, &packages, &config, target, &inputs)?;
             plans.push(TargetPlan { target, inputs, roots });
         }
@@ -157,12 +155,6 @@ pub fn build(
         .iter()
         .filter_map(|target| built.get(target).cloned())
         .collect())
-}
-
-fn effective_core(base: &BuildConfig, project: &ProjectConfig) -> Core {
-    base.core
-        .or(project.packages[0].core)
-        .unwrap_or(Core::Hosted)
 }
 
 fn effective_flags(

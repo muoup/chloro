@@ -1,3 +1,4 @@
+mod graph;
 mod library;
 mod package;
 mod profile;
@@ -16,31 +17,36 @@ use mlua::{
 
 use self::state::{FfiIncludeDraft, Shared, State};
 use self::values::{error_message, fail};
-use super::schema::{
-    FfiInclude, PackageConfig, ProfileConfig, ProjectConfig, TargetConfig, TargetKind,
+use crate::config::schema::{
+    Core, FfiInclude, Mount, PackageConfig, ProfileConfig, ProjectConfig, TargetConfig, TargetKind,
 };
 
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 const HOOK_INTERVAL: u32 = 10_000;
 const INSTRUCTION_BUDGET: u32 = 1_000;
 
-pub(super) fn evaluate(file: &Path) -> std::result::Result<ProjectConfig, String> {
+pub(super) fn evaluate(file: &Path, core: Option<Core>) -> std::result::Result<ProjectConfig, String> {
     let file = file
         .canonicalize()
         .map_err(|error| format!("cannot read '{}': {error}", file.display()))?;
     let state = Shared::default();
-    let run = || -> Result<()> {
+    let run = || -> Result<graph::Graph> {
         let lua = sandbox()?;
         package::register(&lua, &state)?;
         library::register(&lua, &state)?;
         profile::register(&lua, &state)?;
         target::register(&lua, &state)?;
-        package::load(&lua, &state, &file)?;
-        Ok(())
+        state.borrow_mut().intern(file);
+        if let Some(core) = core {
+            let original = package::builtin(&state, "core")?;
+            let selected = state.borrow_mut().intern(package::script(core.path())?);
+            state.borrow_mut().core_override = Some((original, selected));
+        }
+        graph::resolve(&lua, &state)
     };
-    run().map_err(|error| error_message(&error))?;
+    let graph = run().map_err(|error| error_message(&error))?;
 
-    assemble(state.take())
+    assemble(state.take(), graph)
 }
 
 fn sandbox() -> Result<Lua> {
@@ -115,13 +121,54 @@ fn run_file(lua: &Lua, path: &Path) -> Result<Value> {
         .eval::<Value>()
 }
 
-fn assemble(state: State) -> std::result::Result<ProjectConfig, String> {
-    let mut packages = Vec::new();
-    for draft in &state.packages {
+fn assemble(mut state: State, graph: graph::Graph) -> std::result::Result<ProjectConfig, String> {
+    let packages = assemble_packages(&state, &graph)?;
+    let root = &state.packages[0];
+    let mut profiles: Vec<ProfileConfig> = Vec::new();
+    for draft in &root.profiles {
+        let settings = match draft.base {
+            Some(base) => draft.settings.clone().inherit(&profiles[base].settings),
+            None => draft.settings.clone(),
+        };
+        profiles.push(ProfileConfig { name: draft.name.clone(), settings });
+    }
+    let targets = assemble_targets(&mut state.targets, &packages, &graph)?;
+    Ok(ProjectConfig {
+        root: packages[0].root.clone(),
+        intrinsic: graph.intrinsic,
+        packages,
+        profiles,
+        targets,
+    })
+}
+
+fn assemble_packages(state: &State, graph: &graph::Graph) -> std::result::Result<Vec<PackageConfig>, String> {
+    let mut packages: Vec<PackageConfig> = Vec::new();
+    for &index in &graph.packages {
+        let draft = &state.packages[index];
         let name = draft.name.clone().expect("packages declare their name before assembly");
         let root = draft.script.parent().unwrap_or(Path::new("")).to_path_buf();
+        if let Some(other) = packages.iter().find(|package| package.name == name) {
+            return Err(format!(
+                "package name '{name}' is declared by both '{}' and '{}'",
+                other.root.display(), root.display()
+            ));
+        }
         let source_root = draft.source_root.clone().unwrap_or_else(|| root.clone());
-        for mount in &draft.mounts {
+        let mut deps = Vec::new();
+        let mut mounts = Vec::new();
+        for dep in &draft.deps {
+            let target = graph.index(dep.package);
+            let selected = graph.packages[target];
+            let provider = &state.packages[selected];
+            if provider.library.is_none() {
+                return Err(format!("{} declares no library() to depend on", provider.label()));
+            }
+            if selected != index && !deps.contains(&target) {
+                deps.push(target);
+            }
+            let Some(prefix) = &dep.prefix else { continue };
+            let mount = Mount { prefix: prefix.clone(), target };
             let clashes = [
                 source_root.join(&mount.prefix),
                 source_root.join(format!("{}.chl", mount.prefix)),
@@ -133,35 +180,43 @@ fn assemble(state: State) -> std::result::Result<ProjectConfig, String> {
                     path.display()
                 ));
             }
+            mounts.push(mount);
         }
         packages.push(PackageConfig {
             name,
             root,
             source_root,
-            mounts: draft.mounts.clone(),
-            deps: draft.deps.clone(),
+            mounts,
+            deps,
             library: draft.library.clone(),
             includes: draft.includes.clone(),
             defines: draft.defines.clone(),
             objects: draft.objects.clone(),
             links: draft.links.clone(),
-            core: draft.core,
             flags: draft.flags.clone(),
         });
     }
 
-    let root = &state.packages[0];
-    let mut profiles: Vec<ProfileConfig> = Vec::new();
-    for draft in &root.profiles {
-        let settings = match draft.base {
-            Some(base) => draft.settings.clone().inherit(&profiles[base].settings),
-            None => draft.settings.clone(),
-        };
-        profiles.push(ProfileConfig { name: draft.name.clone(), settings });
-    }
+    Ok(packages)
+}
 
+fn assemble_targets(
+    drafts: &mut Vec<state::TargetDraft>,
+    packages: &[PackageConfig],
+    graph: &graph::Graph,
+) -> std::result::Result<Vec<TargetConfig>, String> {
+    drafts.retain_mut(|target| {
+        let Some(index) = graph.selected(target.package) else {
+            return false;
+        };
+        target.package = index;
+        for include in &mut target.ffi_includes {
+            include.package = graph.index(include.package);
+        }
+        true
+    });
     let mut targets = Vec::new();
-    for (index, draft) in state.targets.iter().enumerate() {
+    for (index, draft) in drafts.iter().enumerate() {
         let empty = match draft.kind {
             TargetKind::Executable => draft.matches.is_empty(),
             TargetKind::FfiLib => draft.matches.is_empty() && draft.headers.is_empty(),
@@ -172,7 +227,7 @@ fn assemble(state: State) -> std::result::Result<ProjectConfig, String> {
         let ffi_includes = draft
             .ffi_includes
             .iter()
-            .map(|include| ffi_include(&state, index, include))
+            .map(|include| ffi_include(drafts, packages, index, include))
             .collect::<std::result::Result<Vec<_>, _>>()?;
         targets.push(TargetConfig {
             name: draft.name.clone(),
@@ -189,29 +244,23 @@ fn assemble(state: State) -> std::result::Result<ProjectConfig, String> {
         ffi_cycle(&targets, target, &mut Vec::new())?;
     }
 
-    Ok(ProjectConfig {
-        root: packages[0].root.clone(),
-        packages,
-        profiles,
-        targets,
-    })
+    Ok(targets)
 }
 
-
 fn ffi_include(
-    state: &State,
+    targets: &[state::TargetDraft],
+    packages: &[PackageConfig],
     target: usize,
     include: &FfiIncludeDraft,
 ) -> std::result::Result<FfiInclude, String> {
-    let label = state.packages[include.package].label();
-    let found = state
-        .targets
+    let label = format!("package '{}'", packages[include.package].name);
+    let found = targets
         .iter()
         .position(|other| other.package == include.package && other.name == include.name);
     let Some(index) = found else {
         return Err(format!("{label} declares no target '{}'", include.name));
     };
-    if state.targets[index].kind != TargetKind::FfiLib {
+    if targets[index].kind != TargetKind::FfiLib {
         return Err(format!("target '{}' of {label} is not an ffi-lib", include.name));
     }
     if index == target {

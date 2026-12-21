@@ -2,8 +2,9 @@ use std::path::{Path, PathBuf};
 
 use chl_lexer::{IncludeRoot, IncludeSource};
 use chl_log::CHLResult;
+use chl_namespace::chl_library_directory;
 use chl_pipeline_data::config::{
-    Core, IncludeSpec, IncludeSpecSource, MountTarget, ProfileSettings, ProjectConfig, TargetKind,
+    Core, IncludeSpec, IncludeSpecSource, load_project, ProfileSettings, ProjectConfig, TargetKind,
 };
 use chl_pipeline_data::package::{Package, PackageId, Packages};
 use chl_util::identifier::CHLIdent;
@@ -21,50 +22,30 @@ impl ProjectPackages {
         project: &ProjectConfig,
         profile: &ProfileSettings,
         profile_directory: &Path,
-        core: Core,
     ) -> CHLResult<Self> {
-        let mut packages = Packages::new(profile.defines.clone(), core.builtin_path());
+        let bundled = PathBuf::from(chl_library_directory(""));
+        let bundled = bundled.canonicalize().unwrap_or(bundled);
+        let mut packages = Packages::default();
         let mut ids = Vec::new();
         for (index, package) in project.packages.iter().enumerate() {
             let includes = package.includes.iter().map(include_root).collect::<CHLResult<Vec<_>>>()?;
             let exports = library_sources(project, index)?.into_iter().filter(|path| !is_c(path)).collect();
             let defines = profile.defines.iter().chain(&package.defines).cloned().collect();
-            if core == Core::Package(index) {
-                let slot = packages.get_mut(PackageId::CORE);
-                slot.source_root = package.source_root.clone();
-                slot.includes = includes;
-                slot.defines = defines;
-                slot.exports = Some(exports);
-                ids.push(PackageId::CORE);
-            } else {
-                ids.push(packages.push(Package {
-                    includes,
-                    defines,
-                    exports: Some(exports),
-                    ..Package::new(Some(CHLIdent::new(package.name.as_str())), package.source_root.clone())
-                }));
-            }
+            ids.push(packages.push(Package {
+                builtin: package.root.starts_with(&bundled),
+                intrinsic: index == project.intrinsic,
+                includes,
+                defines,
+                exports: Some(exports),
+                ..Package::new(Some(CHLIdent::new(package.name.as_str())), package.source_root.clone())
+            }));
         }
         for (package, &id) in project.packages.iter().zip(&ids) {
-            let mut mounts = package
+            packages.get_mut(id).mounts = package
                 .mounts
                 .iter()
-                .map(|mount| {
-                    let target = match mount.target {
-                        MountTarget::Std => PackageId::STD,
-                        MountTarget::Core => PackageId::CORE,
-                        MountTarget::Package(index) => ids[index],
-                    };
-                    (CHLIdent::new(mount.prefix.as_str()), target)
-                })
-                .collect::<Vec<_>>();
-            if id == PackageId::CORE {
-                let core_ident = CHLIdent::new("core");
-                if !mounts.iter().any(|(prefix, _)| prefix == &core_ident) {
-                    mounts.push((core_ident, PackageId::CORE));
-                }
-            }
-            packages.get_mut(id).mounts = mounts;
+                .map(|mount| (CHLIdent::new(mount.prefix.as_str()), ids[mount.target]))
+                .collect();
         }
         for (index, target) in project.targets.iter().enumerate() {
             if target.ffi_includes.is_empty() {
@@ -97,6 +78,26 @@ impl ProjectPackages {
     pub fn id(&self, package: usize) -> PackageId {
         self.ids[package]
     }
+}
+
+pub fn standalone(
+    source_root: PathBuf,
+    includes: Vec<IncludeRoot>,
+    defines: Vec<(String, String)>,
+    core: Option<Core>,
+) -> CHLResult<(Packages, PackageId)> {
+    let project = load_project(Path::new(&chl_library_directory("std")), core)?;
+    let profile = ProfileSettings { defines: defines.clone(), ..ProfileSettings::default() };
+    let bundled = ProjectPackages::new(&project, &profile, &source_root)?;
+    let mounts = bundled.packages.get(bundled.id(0)).mounts.clone();
+    let mut packages = bundled.packages;
+    let root = packages.push(Package {
+        mounts,
+        includes,
+        defines,
+        ..Package::new(None, source_root)
+    });
+    Ok((packages, root))
 }
 
 pub fn header_directory(project: &ProjectConfig, profile_directory: &Path, ffi_lib: usize) -> PathBuf {

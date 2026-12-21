@@ -5,7 +5,7 @@ use std::process::{Command as ProcessCommand, ExitCode};
 
 use chl_pipeline::project;
 use chl_pipeline_data::config::{
-    find_project_root, load_project, ProjectConfig, TargetKind, CONFIG_FILE, DEBUG_PROFILE,
+    find_project_root, load_project, Core, ProjectConfig, TargetKind, CONFIG_FILE, DEBUG_PROFILE,
 };
 use chl_pipeline_data::package::Packages;
 use chl_pipeline_data::{BuildConfig, CompilationMode, CompilerBackend};
@@ -16,7 +16,7 @@ use crate::{
 };
 
 pub(crate) fn run_project(args: RunArgs) -> CHLResult<ExitCode> {
-    let project = load(Topic::Run)?;
+    let project = load(Topic::Run, args.build.common.core)?;
     let selected = match args.build.targets.first() {
         Some(name) => {
             let index = target_index(&project, name, Topic::Run)?;
@@ -65,7 +65,7 @@ pub(crate) fn run_project(args: RunArgs) -> CHLResult<ExitCode> {
 }
 
 pub fn build_project(args: BuildArgs, topic: Topic) -> CHLResult<Vec<PathBuf>> {
-    let project = load(topic)?;
+    let project = load(topic, args.common.core)?;
     let selected = match args.targets.is_empty() {
         true => project.selectable().collect(),
         false => args
@@ -80,7 +80,7 @@ pub fn build_project(args: BuildArgs, topic: Topic) -> CHLResult<Vec<PathBuf>> {
     build(&project, args, &selected)
 }
 
-fn load(topic: Topic) -> CHLResult<ProjectConfig> {
+fn load(topic: Topic, core: Option<Core>) -> CHLResult<ProjectConfig> {
     let invocation_directory = std::env::current_dir()
         .map_err(|err| error(format!("failed to get current directory: {err}"), None))?;
     let root = find_project_root(&invocation_directory).ok_or_else(|| {
@@ -89,7 +89,7 @@ fn load(topic: Topic) -> CHLResult<ProjectConfig> {
             Some(topic),
         )
     })?;
-    load_project(&root)
+    load_project(&root, core)
 }
 
 fn target_index(project: &ProjectConfig, name: &str, topic: Topic) -> CHLResult<usize> {
@@ -113,12 +113,11 @@ fn build(project: &ProjectConfig, args: BuildArgs, selected: &[usize]) -> CHLRes
         compilation_mode: CompilationMode::Executable,
         output: project.root.clone(),
         internal_directory: setup_internal_directory(&project.root)?,
-        packages: Packages::new(Vec::new(), None),
+        packages: Packages::default(),
 
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
-        core: common.core,
         verbose: common.verbose,
         dump: common.dump,
         module_mode: true,

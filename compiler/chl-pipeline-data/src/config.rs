@@ -21,8 +21,8 @@ pub fn find_project_root(start: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-pub fn load_project(root: &Path) -> CHLResult<ProjectConfig> {
-    lua::evaluate(&root.join(CONFIG_FILE)).map_err(|message| {
+pub fn load_project(root: &Path, core: Option<Core>) -> CHLResult<ProjectConfig> {
+    lua::evaluate(&root.join(CONFIG_FILE), core).map_err(|message| {
         CHLError::new(
             catalogue::INVALID_CONFIG.bind(message),
             CHLNoSourceContext::error("project configuration could not be evaluated"),

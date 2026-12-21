@@ -96,7 +96,7 @@ chloro <file.chl|file.c> [options]
 - `-D <name>[=value]`: define a preprocessor macro (single-file mode)
 - `-o <output_file>`: output path (single-file mode)
 - `--unsafe`, `--unsafe-no-assert`, `--unsafe-no-analysis`: disable runtime assertions and/or compile-time MIR analysis
-- `--core-adapter=<hosted|bare>`: select the core runtime adapter
+- `--core=<hosted|bare>` overrides the project’s core selection for this invocation
 - `--freestanding`, `--nostdlib`, `--nostdinc`, `--no-red-zone`, `--code-model=<model>`, `--reloc-model=<mode>`, `--target-features=<features>`: freestanding and codegen options
 - `--dump`: write intermediate compiler representations to `.internal`
 - `--verbose`: print each compilation step

@@ -9,6 +9,7 @@ pub const DEBUG_PROFILE: &str = "debug";
 
 #[derive(Debug, Clone)]
 pub struct ProjectConfig {
+    pub intrinsic: usize,
     pub root: PathBuf,
     pub packages: Vec<PackageConfig>,
     pub profiles: Vec<ProfileConfig>,
@@ -27,7 +28,6 @@ pub struct PackageConfig {
     pub defines: Vec<(String, String)>,
     pub objects: Vec<PathBuf>,
     pub links: Vec<LinkEntry>,
-    pub core: Option<Core>,
     pub flags: CompilationFlags,
 }
 
@@ -40,14 +40,7 @@ pub struct LibraryConfig {
 #[derive(Debug, Clone)]
 pub struct Mount {
     pub prefix: String,
-    pub target: MountTarget,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MountTarget {
-    Std,
-    Core,
-    Package(usize),
+    pub target: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -82,7 +75,6 @@ pub struct ProfileSettings {
 pub enum Core {
     Hosted,
     Bare,
-    Package(usize),
 }
 
 impl Core {
@@ -94,11 +86,10 @@ impl Core {
         }
     }
 
-    pub fn builtin_path(self) -> Option<PathBuf> {
+    pub fn path(self) -> PathBuf {
         match self {
-            Self::Hosted => Some(PathBuf::from(chl_library_directory("core/hosted"))),
-            Self::Bare => Some(PathBuf::from(chl_library_directory("core/bare"))),
-            Self::Package(_) => None,
+            Self::Hosted => PathBuf::from(chl_library_directory("core")),
+            Self::Bare => PathBuf::from(chl_library_directory("core/bare")),
         }
     }
 }
@@ -185,6 +176,9 @@ impl ProjectConfig {
 
     pub fn dep_closure(&self, package: usize) -> Vec<usize> {
         let mut closure = vec![package];
+        if package != self.intrinsic {
+            closure.push(self.intrinsic);
+        }
         let mut index = 0;
         while index < closure.len() {
             for dep in &self.packages[closure[index]].deps {

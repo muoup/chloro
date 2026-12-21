@@ -34,7 +34,7 @@ pub struct ProjectBinary {
 
 impl ProjectBinary {
     pub fn load(root: &Path, name: &str) -> Result<Self, String> {
-        let project = load_project(root).map_err(|error| error.message())?;
+        let project = load_project(root, None).map_err(|error| error.message())?;
         let index = project
             .target(name)
             .ok_or_else(|| format!("{} has no target named '{name}'", root.display()))?;
@@ -46,14 +46,11 @@ impl ProjectBinary {
             .clone();
         let sources = target_sources(&project, index).map_err(|error| error.message())?;
         let profile_directory = root.join(".internal").join(&profile.name);
-        let core = project.packages[0]
-            .core
-            .unwrap_or(chl_pipeline_data::config::Core::Hosted);
         let packages =
-            ProjectPackages::new(&project, &profile.settings, &profile_directory, core)
+            ProjectPackages::new(&project, &profile.settings, &profile_directory)
                 .map_err(|error| error.message())?;
         let package = packages.id(target.package);
-        let inputs = link_inputs(&project, index, core);
+        let inputs = link_inputs(&project, index);
         let native_objects = inputs.own_objects.iter().chain(&inputs.dependency_objects).cloned().collect();
 
         Ok(Self {
@@ -97,7 +94,6 @@ impl ProjectBinary {
             link_entries: self.link_entries.clone(),
             native_objects: self.native_objects.clone(),
             header_modules: FxHashSet::default(),
-            core: None,
         };
         let sources = self
             .sources

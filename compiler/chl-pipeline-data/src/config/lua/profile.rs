@@ -22,7 +22,7 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
             return Err(fail(lua, "the built-in debug profile is changed through debug_profile()"));
         }
         let mut borrowed = state.borrow_mut();
-        let current = borrowed.current();
+        let current = borrowed.current;
         let base = match base {
             Value::Nil => None,
             other => Some(base_index(lua, &other, current)?),
@@ -36,7 +36,7 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
         Ok(ProfileHandle { state: state.clone(), package: current, index })
     })?;
     global(lua, state, "debug_profile", |_, state, ()| {
-        let package = state.borrow().current();
+        let package = state.borrow().current;
         Ok(ProfileHandle { state: state.clone(), package, index: 0 })
     })?;
     Ok(())

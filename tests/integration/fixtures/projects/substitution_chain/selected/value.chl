@@ -1,0 +1,5 @@
+extern "C": int read_native(void);
+
+public:
+
+int read() => read_native();

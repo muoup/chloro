@@ -1,5 +1,6 @@
-package("core_dep_override_test")
-stdlib("std", "core")
+package("core_transitive_test")
+stdlib("std")
+core("sys")
 dep("deps/bare_lib", "bare_lib")
 
 local app = target("app", "executable")

@@ -33,7 +33,6 @@ pub fn check(file_path: &Path, project: &ProjectSettings) -> CheckReport {
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
-        core: None,
     });
 
     let mut checked_files = FxHashSet::default();

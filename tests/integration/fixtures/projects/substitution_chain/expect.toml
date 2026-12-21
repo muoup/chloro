@@ -3,4 +3,4 @@ targets = ["app"]
 
 [[run]]
 target = "app"
-stdout = "42\n"
+status = 42

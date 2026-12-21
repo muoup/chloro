@@ -1,0 +1,6 @@
+import api::value;
+import direct::value;
+
+int main() {
+    return api::value::read() + direct::value::read();
+}

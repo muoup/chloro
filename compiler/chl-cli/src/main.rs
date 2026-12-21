@@ -10,7 +10,8 @@ use args::Command;
 use chl_log::{error::write_bug_report_notes, CHLResult};
 use chl_pipeline::{compile, link_object_files, COMPILER_STACK_SIZE};
 use chl_lexer::IncludeRoot;
-use chl_pipeline_data::package::{PackageId, Packages};
+use chl_pipeline::project::packages::standalone;
+use chl_pipeline_data::package::PackageId;
 use chl_pipeline_data::{BuildConfig, CompilationMode};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -78,19 +79,18 @@ fn file_config(
     mode: CompilationMode,
     working_directory: PathBuf,
     internal_directory: PathBuf,
-) -> (BuildConfig, PackageId) {
+) -> CHLResult<(BuildConfig, PackageId)> {
     let includes = args
         .include_dirs
         .iter()
         .map(|path| IncludeRoot::directory(resolve_invocation_path(&working_directory, path), None))
         .collect();
-    let core_path = args.common.core.and_then(|core| core.builtin_path());
-    let (packages, package) = Packages::standalone(
+    let (packages, package) = standalone(
         working_directory,
         includes,
         args.predefined_macros.clone(),
-        core_path,
-    );
+        args.common.core,
+    )?;
 
     let config = BuildConfig {
         compiler: args.common.compiler(),
@@ -106,9 +106,8 @@ fn file_config(
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
-        core: args.common.core,
     };
-    (config, package)
+    Ok((config, package))
 }
 
 fn run_file_mode(args: args::FileArgs) -> CHLResult<()> {
@@ -129,7 +128,7 @@ fn run_file_mode(args: args::FileArgs) -> CHLResult<()> {
                 CompilationMode::Object,
                 invocation_directory.clone(),
                 internal_directory.clone(),
-            );
+            )?;
             compile(config, package, &[resolve_invocation_path(&invocation_directory, input_file)])?;
         }
         return Ok(());
@@ -149,7 +148,7 @@ fn run_file_mode(args: args::FileArgs) -> CHLResult<()> {
             CompilationMode::Executable,
             invocation_directory.clone(),
             internal_directory,
-        );
+        )?;
         compile(config, package, &[resolve_invocation_path(&invocation_directory, &args.input_files[0])])?;
         return Ok(());
     }
@@ -166,7 +165,7 @@ fn run_file_mode(args: args::FileArgs) -> CHLResult<()> {
             CompilationMode::Object,
             working_directory.clone(),
             internal_directory.clone(),
-        );
+        )?;
 
         compile(config, package, &[resolve_invocation_path(&working_directory, input_file)])?;
         object_files.push(object_output);

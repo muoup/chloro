@@ -1,3 +1,5 @@
+import sys::panic;
+
 void require_positive(int x) where pre: (x > 0) {}
 
 int main() {

@@ -7,14 +7,15 @@ use mlua::{Lua, Result};
 use super::values::fail;
 use crate::config::CompilationFlags;
 use crate::config::schema::{
-    Core, DEBUG_PROFILE, IncludeSpec, LibraryConfig, LinkEntry, Mount, ProfileSettings, TargetKind,
+    DEBUG_PROFILE, IncludeSpec, LibraryConfig, LinkEntry, ProfileSettings, TargetKind,
 };
 
 pub(super) type Shared = Rc<RefCell<State>>;
 
 #[derive(Default)]
 pub(super) struct State {
-    pub stack: Vec<usize>,
+    pub current: usize,
+    pub core_override: Option<(usize, usize)>,
     pub packages: Vec<PackageDraft>,
     pub targets: Vec<TargetDraft>,
 }
@@ -23,16 +24,20 @@ pub(super) struct PackageDraft {
     pub script: PathBuf,
     pub name: Option<String>,
     pub source_root: Option<PathBuf>,
-    pub mounts: Vec<Mount>,
-    pub deps: Vec<usize>,
+    pub deps: Vec<Dependency>,
     pub library: Option<LibraryConfig>,
     pub includes: Vec<IncludeSpec>,
     pub defines: Vec<(String, String)>,
     pub objects: Vec<PathBuf>,
     pub links: Vec<LinkEntry>,
-    pub core: Option<Core>,
     pub flags: CompilationFlags,
     pub profiles: Vec<ProfileDraft>,
+}
+
+pub(super) struct Dependency {
+    pub package: usize,
+    pub prefix: Option<String>,
+    pub replacement: Option<usize>,
 }
 
 pub(super) struct ProfileDraft {
@@ -64,14 +69,12 @@ impl PackageDraft {
             script,
             name: None,
             source_root: None,
-            mounts: Vec::new(),
             deps: Vec::new(),
             library: None,
             includes: Vec::new(),
             defines: Vec::new(),
             objects: Vec::new(),
             links: Vec::new(),
-            core: None,
             flags: CompilationFlags::default(),
             profiles: vec![ProfileDraft {
                 name: DEBUG_PROFILE.into(),
@@ -90,26 +93,29 @@ impl PackageDraft {
 }
 
 impl State {
+    pub fn intern(&mut self, script: PathBuf) -> usize {
+        if let Some(index) = self.packages.iter().position(|package| package.script == script) {
+            return index;
+        }
+        self.packages.push(PackageDraft::new(script));
+        self.packages.len() - 1
+    }
+
     pub fn directory(&self) -> PathBuf {
-        self.packages[self.current()]
+        self.packages[self.current]
             .script
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_default()
     }
 
-    pub fn current(&self) -> usize {
-        *self.stack.last().expect("a build script is being evaluated")
-    }
-
     pub fn package(&mut self) -> &mut PackageDraft {
-        let current = self.current();
-        &mut self.packages[current]
+        &mut self.packages[self.current]
     }
 
     pub fn owned_target(&self, lua: &Lua, index: usize) -> Result<&TargetDraft> {
         let target = &self.targets[index];
-        if target.package != self.current() {
+        if target.package != self.current {
             return Err(fail(
                 lua,
                 format!("target '{}' belongs to another package and cannot be changed here", target.name),

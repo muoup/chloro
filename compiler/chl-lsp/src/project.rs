@@ -1,5 +1,5 @@
-use chl_pipeline::project::packages::ProjectPackages;
-use chl_pipeline_data::config::{load_project, Core, CONFIG_FILE, DEBUG_PROFILE};
+use chl_pipeline::project::packages::{standalone, ProjectPackages};
+use chl_pipeline_data::config::{load_project, CONFIG_FILE, DEBUG_PROFILE};
 use chl_pipeline_data::package::{Package, PackageId, Packages};
 use chl_pipeline_data::{CompilationUnit, CompilerBackend, CompilerConfig};
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ pub struct ProjectSettings {
 
 impl ProjectSettings {
     pub fn new(root: &Path) -> Self {
-        let (packages, fallback) = Packages::standalone(root.to_path_buf(), vec![], vec![], None);
+        let (packages, fallback) = file_packages(root.to_path_buf());
         Self {
             root: root.to_path_buf(),
             compiler: CompilerConfig::new(CompilerBackend::Cranelift),
@@ -31,7 +31,7 @@ impl ProjectSettings {
             return (self.packages.clone(), unit);
         }
         let directory = file.parent().unwrap_or(file).to_path_buf();
-        let (packages, package) = Packages::standalone(directory, vec![], vec![], None);
+        let (packages, package) = file_packages(directory);
         let unit = packages
             .unit(package, file)
             .expect("a file lies under its own directory");
@@ -79,13 +79,12 @@ pub fn load_project_settings(project_root: &Path) -> Result<ProjectSettings, Str
         return Ok(ProjectSettings::new(project_root));
     }
 
-    let project = load_project(project_root).map_err(|error| error.message())?;
+    let project = load_project(project_root, None).map_err(|error| error.message())?;
     let profile = project
         .profile(DEBUG_PROFILE)
         .expect("every project has the debug profile");
     let profile_directory = project_root.join(".internal").join(&profile.name);
-    let core = project.packages[0].core.unwrap_or(Core::Hosted);
-    let packages = ProjectPackages::new(&project, &profile.settings, &profile_directory, core)
+    let packages = ProjectPackages::new(&project, &profile.settings, &profile_directory)
         .map_err(|error| error.message())?;
     let backend = profile.settings.backend.unwrap_or(CompilerBackend::Cranelift);
     Ok(ProjectSettings {
@@ -93,5 +92,13 @@ pub fn load_project_settings(project_root: &Path) -> Result<ProjectSettings, Str
         compiler: profile.settings.compiler(backend),
         fallback: packages.id(0),
         packages: packages.packages,
+    })
+}
+
+fn file_packages(directory: PathBuf) -> (Packages, PackageId) {
+    standalone(directory.clone(), vec![], vec![], None).unwrap_or_else(|_| {
+        let mut packages = Packages::default();
+        let package = packages.push(Package::new(None, directory));
+        (packages, package)
     })
 }

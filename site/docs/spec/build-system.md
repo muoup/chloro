@@ -1,6 +1,6 @@
 ---
 title: Build system
-description: Project layout, chl.lua API, profiles, targets, core adapters, and freestanding flags.
+description: Project layout, chl.lua API, profiles, targets, dependency substitutions, and freestanding flags.
 ---
 
 # Build system
@@ -23,7 +23,7 @@ chloro doc [path] [-o <file>]
 
 ## Package configuration (`chl.lua`)
 
-Every package script must call `package("name")` once (names `std`, `core`, and `core_adapter` are reserved).
+Every package script must call `package("name")` once. Package names must be unique among the selected packages.
 
 ```lua title="chl.lua"
 package("my_project")
@@ -39,13 +39,14 @@ object("prebuilt/helper.o")
 
 - `package(name)` — declares the unique package identifier.
 - `source_root(path)` — sets the module root relative to `chl.lua` (defaults to the directory containing `chl.lua`).
-- `stdlib(prefix)` — mounts the compiler standard library under `prefix::`.
-- `dep(path[, prefix])` — depends on another package's `chl.lua` (which must declare `library()`). When `prefix` is given, mounts its exported modules under `prefix::`.
+- `dep(path[, prefix[, replacement]])` declares a library dependency. A prefix mounts its exported modules under `prefix::` in this package. Omit the prefix or pass `nil` to depend on the library without mounting it.
+- `builtin(name)` returns the path of a library bundled with the compiler.
+- `stdlib(prefix)` is shorthand for `dep(builtin("std"), prefix)`.
+- `core(prefix, replacement)` is shorthand for `dep(builtin("core"), prefix, replacement)`. Both arguments are optional.
 - `include(source[, alias])` — exposes a C header directory or glob pattern (`*`, `?`, `[`) to `#include`. With `alias`, headers are included as `<alias/...>`.
 - `define(name[, value])` — defines a package-wide preprocessor macro (`nil` or `true` defines `1`; `false` omits it; strings and numbers are formatted directly).
 - `link(...)` — adds linker libraries. Entries may be library name strings (default `kind = "system"`) or tables `{ "name", kind = "system" | "static" | "dynamic" }`, or nested lists thereof.
 - `object(...)` — adds prebuilt object files to link against.
-- `core_adapter(name)` — sets the package-default core adapter (`"hosted"`, `"bare"`, or the name of a `core-adapter` target).
 - `flags(...)` — applies compilation flags across all targets in the package.
 
 ## Profiles
@@ -94,7 +95,7 @@ relaxed:strict("explicit-return", false)
 
 ## Targets
 
-Create targets with `target(name, kind)` where `kind` is `"executable"`, `"ffi-lib"`, or `"core-adapter"`:
+Create targets with `target(name, kind)` where `kind` is `"executable"` or `"ffi-lib"`.
 
 ```lua
 local app = target("app", "executable")
@@ -110,8 +111,7 @@ Target methods:
 - `:match(...)` / `:exclude(...)` — adds or excludes root source files or glob patterns. Chloro modules imported by matched files are compiled automatically.
 - `:headers(...)` (`ffi-lib` only) — selects `.chl` files whose public `extern "C"` declarations are emitted into generated `.h` headers alongside `<target>.o`.
 - `:ffi_lib_c_include(path, name[, alias])` — exposes generated headers from another package's `ffi-lib` target to C/Chloro `#include`s (optionally under `alias`).
-- `:core_adapter(name)` (not allowed on `core-adapter` targets) — overrides the package core adapter for this target.
-- `:flags(...)` (not allowed on `core-adapter` targets) — merges target-specific compilation flags on top of package flags.
+- `:flags(...)` — merges target-specific compilation flags on top of package flags.
 
 ## Libraries
 
@@ -128,13 +128,29 @@ lib:exclude("internal/*.chl")
 
 Dependents reference the package via `dep("path/to/mathlib", "math")` and import matched modules as `import math::module_name;`.
 
-## Core adapters and freestanding compilation
+## Dependency substitutions
 
-Runtime support required by `core` (such as `panic`) is provided by a core adapter:
+A replacement applies to every dependency on the same package in the build graph. Paths are relative to the declaring script and identify packages by the canonical path of their `chl.lua`. The replacement supplies its own name, exports, dependencies and link inputs. Each consumer keeps its local import prefix.
 
-- `"hosted"` (default) — prints assertion messages via libc and exits.
-- `"bare"` — minimal freestanding adapter without libc I/O.
-- Custom — define `local a = target("my_adapter", "core-adapter")` with `a:match(...)` and select it via `core_adapter("my_adapter")` on a package or target (names `"hosted"` and `"bare"` are reserved).
+```lua
+dep("vendor/graphics", "gfx", "platform/graphics")
+```
+
+Substitutions can chain. Repeating the same substitution is allowed. Conflicting replacements and substitution cycles are errors. Ordinary package dependencies can be cyclic. A library can use `dep(".", "self")` to mount its own modules under `self::`.
+
+## Selecting a core
+
+Portable libraries usually only need `stdlib("std")`. The standard library and the compiler's assertion runtime both depend on the selected core. The default hosted core uses libc. The bundled bare core traps on panic and requires an explicit allocator for allocating containers.
+
+```lua
+package("kernel")
+stdlib("std")
+core(nil, bare())
+```
+
+Use `core("sys", "./platform")` to select a custom library and import its exported modules under `sys::`. Use `core("sys")` to mount whichever core the graph selects. Calling `core()` declares an unmounted dependency. An explicit `core(nil, hosted())` requires the hosted implementation. The CLI option `--core=hosted` or `--core=bare` overrides project selections for that invocation.
+
+## Freestanding compilation
 
 Freestanding and low-level codegen flags can be passed via CLI or `flags(...)` in `chl.lua`:
 

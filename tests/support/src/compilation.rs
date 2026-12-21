@@ -1,7 +1,8 @@
 use chl_log::error::CHLError;
 use chl_log::CHLResult;
 use chl_pipeline::compile;
-use chl_pipeline_data::package::{PackageId, Packages};
+use chl_pipeline::project::packages::standalone;
+use chl_pipeline_data::package::PackageId;
 use chl_pipeline_data::{
     BuildConfig, CompilationMode, CompilerBackend, CompilerConfig, OptimizationLevel,
 };
@@ -73,7 +74,7 @@ pub fn compiler_config(
     compilation_mode: CompilationMode,
 ) -> (BuildConfig, PackageId) {
     let (packages, package) =
-        Packages::standalone(source_root.to_path_buf(), vec![], vec![], None);
+        standalone(source_root.to_path_buf(), vec![], vec![], None).unwrap_or_else(|error| panic!("{}", error.message()));
     let config = BuildConfig {
         compiler: CompilerConfig {
             optimization_level: match backend {
@@ -93,7 +94,6 @@ pub fn compiler_config(
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
-        core: None,
     };
     (config, package)
 }
