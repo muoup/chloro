@@ -89,9 +89,7 @@ impl HMIRDef {
         if first == LinkageMode::Static {
             return first;
         }
-        linkages
-            .filter(|linkage| *linkage != LinkageMode::Extern)
-            .last()
+        linkages.rfind(|linkage| *linkage != LinkageMode::Extern)
             .unwrap_or(first)
     }
 
