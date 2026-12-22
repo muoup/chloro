@@ -9,12 +9,10 @@ fn ownership_message(function: String, message: String, discarded: bool) -> Stri
 }
 
 define_errors! {
-    PROVEN_FALSE_ASSERTION: (String, Option<String>) = "A0001" => |(function, message)| {
+    PROVEN_FALSE_ASSERTION: (String, String) = "A0001" => |(function, message)| {
         let mut result = format!("assertion in function {function} is provably false");
-        if let Some(message) = message {
-            result.push_str(": ");
-            result.push_str(&message);
-        }
+        result.push_str(": ");
+        result.push_str(&message);
         result
     };
     PARTIAL_MOVE: (String, String, bool) = "A0002" => |(function, place, discarded)| ownership_message(function, format!("@nodrop variable '{place}' has inconsistent ownership across control-flow paths"), discarded);

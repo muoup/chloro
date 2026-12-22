@@ -332,9 +332,9 @@ fn lower_internal_intrinsic<'a>(
     match next_path {
         "assert" => {
             let (condition, message) = match args {
-                [condition] => (condition, None),
+                [condition] => (condition, String::from("Unannotated assertion failed")),
                 [condition, message] => match &message.kind {
-                    HIRExprKind::StringLiteral { val, .. } => (condition, Some(val.clone())),
+                    HIRExprKind::StringLiteral { val, .. } => (condition, val.clone()),
                     _ => {
                         let subject = format!("argument 2 of intrinsic '@{path}'");
                         return log_hir_error(

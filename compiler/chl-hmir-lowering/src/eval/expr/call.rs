@@ -524,7 +524,7 @@ fn coerce_callee(
                 place::require_nonnull(
                     context,
                     &callee,
-                    "Attempted to dereference a null pointer",
+                    String::from("Attempted to dereference a null pointer"),
                     span,
                 )?;
             }

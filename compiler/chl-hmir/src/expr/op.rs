@@ -70,7 +70,7 @@ pub enum HMIRComptimeOp {
 pub enum HMIRInternalOp {
     Assert {
         condition: HMIRExprID,
-        message: Option<String>,
+        message: String,
     },
     Assume(HMIRExprID),
     Trap,

@@ -378,7 +378,7 @@ pub enum MIRInternalIntrinsic {
 
     Assert {
         condition: MIRValue,
-        message: Option<String>,
+        message: String,
     },
     Assume {
         condition: MIRValue,

@@ -220,7 +220,7 @@ pub enum InternalOp {
     },
     Assert {
         condition: HMIRValue,
-        message: Option<String>,
+        message: String
     },
     Assume {
         condition: HMIRValue,

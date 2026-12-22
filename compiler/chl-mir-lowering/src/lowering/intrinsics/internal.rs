@@ -66,7 +66,6 @@ pub(super) fn lower(
         }
         I::Assert { condition, message } => {
             let condition = read(context, condition);
-            let message = message.as_deref().unwrap_or("assertion failed");
             let located_message = span.source_bounds().and_then(|(file, start, _)| {
                 let line = context.global.source_line(file, start)?;
                 Some(format!("{message} ({}:{line})", file.display()))

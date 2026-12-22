@@ -367,7 +367,7 @@ pub(crate) fn dereference(
         require_nonnull(
             context,
             subject,
-            "Attempted to dereference a null pointer",
+            String::from("Attempted to dereference a null pointer"),
             span,
         )?;
     }
@@ -383,7 +383,7 @@ pub(crate) fn dereference(
 pub(crate) fn require_nonnull(
     context: &mut LocalLoweringContext,
     pointer: &HMIRValue,
-    message: &str,
+    message: String,
     span: &TokenRange,
 ) -> CHLResult<()> {
     let null = HMIRValue::new(pointer.ty(), HMIRImmValue::Int(0));
@@ -409,7 +409,7 @@ pub(crate) fn check_pointer(
         require_nonnull(
             context,
             pointer,
-            "Cannot convert a null pointer to a non-null pointer",
+            String::from("Cannot convert a null pointer to a non-null pointer"),
             span,
         )?;
     } else if env.pointer_inner(pointer.ty()).is_some_and(|from| {
@@ -437,7 +437,7 @@ pub(crate) fn check_pointer(
     assert_pointer(
         context,
         valid,
-        "Cannot convert a misaligned pointer to a non-null pointer",
+        String::from("Cannot convert a misaligned pointer to a non-null pointer"),
         span,
     )
 }
@@ -445,13 +445,13 @@ pub(crate) fn check_pointer(
 fn assert_pointer(
     context: &mut LocalLoweringContext,
     valid: HMIRValue,
-    message: &str,
+    message: String,
     span: &TokenRange,
 ) -> CHLResult<()> {
     let unit = value::unit(context.env()).ty();
     let assert = InternalOp::Assert {
         condition: valid,
-        message: Some(message.into()),
+        message: message
     };
     emit::intrinsics::internal(context, &assert, unit, span)?;
 

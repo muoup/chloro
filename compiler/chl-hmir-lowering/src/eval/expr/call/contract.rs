@@ -13,10 +13,8 @@ use chl_log::{
 use chl_tokens::TokenRange;
 
 use crate::{
-    emit::{self, op::InternalOp},
-    env::function::{
-        Expectations, LocalLoweringContext, Permission, runtime::RuntimeScope,
-    },
+    emit::{self},
+    env::function::{Expectations, LocalLoweringContext, Permission, runtime::RuntimeScope},
     eval::{
         EvalResult, coerce, eval,
         flow::{EvalExit, Evaluation},
@@ -56,15 +54,16 @@ pub(crate) fn check(
     let owner = context.source();
     let value = condition(context, contract, owner, expression, span);
     restore(context, bindings);
-    if !matches!(value?.kind(), HMIRValueKind::Immediate(HMIRImmValue::Int(value)) if *value != 0)
-    {
+    if !matches!(value?.kind(), HMIRValueKind::Immediate(HMIRImmValue::Int(value)) if *value != 0) {
         let name = symbol::name(context.env(), def);
         let error = hmir_error(
             span,
             &catalogue::mir::COMPTIME_ASSERTION,
             Some(format!("{label} of '{name}' does not hold at compile time")),
         );
-        return Err(defined_here(context, error, contract, expression, label, def, args));
+        return Err(defined_here(
+            context, error, contract, expression, label, def, args,
+        ));
     }
     Ok(())
 }
@@ -115,9 +114,18 @@ pub(crate) fn call(
     let mut bindings = bind_params(context, contract, args, span)?;
     if let Some(expression) = contract.precondition() {
         let value = condition(context, contract, def.brand(), expression, span)?;
-        assert(context, &value, Some("precondition failed"), span).map_err(|error| {
-            defined_here(context, error, contract, expression, "precondition", def, args)
-        })?;
+        emit::intrinsics::assert(context, value, String::from("precondition failed"), span)
+            .map_err(|error| {
+                defined_here(
+                    context,
+                    error,
+                    contract,
+                    expression,
+                    "precondition",
+                    def,
+                    args,
+                )
+            })?;
     }
     let result = emit(context)?;
     if let (Evaluation::Ready(value), Some((local, expression))) =
@@ -125,7 +133,7 @@ pub(crate) fn call(
     {
         bindings.extend(bind_result(context, local, Some(value), span)?);
         let value = condition(context, contract, def.brand(), expression, span)?;
-        assert(context, &value, None, span)?;
+        emit::intrinsics::assume(context, value, span)?;
     }
     restore(context, bindings);
     Ok(result)
@@ -158,7 +166,7 @@ pub(crate) fn enter(
     if let Some(expression) = contract.precondition() {
         let owner = context.source();
         let value = condition(context, contract, owner, expression, span)?;
-        assert(context, &value, None, span)?;
+        emit::intrinsics::assume(context, value, span)?;
     }
     Ok(())
 }
@@ -202,7 +210,7 @@ fn exit_condition(
     let owner = context.source();
     let value = condition(context, contract, owner, expression, span);
     restore(context, bindings);
-    assert(context, &value?, Some("postcondition failed"), span)
+    emit::intrinsics::assert(context, value?, String::from("postcondition failed"), span)
 }
 
 fn condition(
@@ -287,30 +295,6 @@ fn bind(context: &mut LocalLoweringContext, local: HMIRLocalID, value: HMIRValue
     let previous = context.get_local(&local).cloned();
     emit::storage::bind_local(context, local, value);
     Shadowed { local, previous }
-}
-
-// A message makes a checked assertion, elided without assertions enabled; without one the condition is assumed
-fn assert(
-    context: &mut LocalLoweringContext,
-    condition: &HMIRValue,
-    message: Option<&str>,
-    span: &TokenRange,
-) -> CHLResult<()> {
-    if message.is_some() && context.env().config.unsafe_flags.no_assert {
-        return Ok(());
-    }
-    let condition = condition.clone();
-    let intrinsic = match message {
-        Some(message) => InternalOp::Assert {
-            condition,
-            message: Some(message.into()),
-        },
-        None => InternalOp::Assume { condition },
-    };
-    let unit = types::unit(context.env_mut());
-    emit::intrinsics::internal(context, &intrinsic, unit, span)?;
-
-    Ok(())
 }
 
 fn restore(context: &mut LocalLoweringContext, bindings: Vec<Shadowed>) {

@@ -210,9 +210,7 @@ fn internal_parts(op: &HMIRInternalOp) -> (String, Vec<Arg>) {
     let args = match op {
         HMIRInternalOp::Assert { condition, message } => {
             let mut args = vec![Arg::Value(*condition)];
-            if let Some(message) = message {
-                args.push(Arg::Text(format!("{message:?}")));
-            }
+            args.push(Arg::Text(format!("{message:?}")));
             args
         }
         HMIRInternalOp::Assume(condition) => values(&[*condition]),

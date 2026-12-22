@@ -7,9 +7,7 @@ use crate::{
         comptime,
         op::{AggregateOp, FloatOp, IntOp, InternalOp, PointerOp, VAOp},
         runtime,
-    },
-    env::function::{FnContext, LocalLoweringContext},
-    value::HMIRValue,
+    }, env::function::{FnContext, LocalLoweringContext}, eval::types, value::HMIRValue,
 };
 
 pub fn int(
@@ -82,4 +80,25 @@ pub fn va(
         FnContext::Runtime(_) => runtime::intrinsics::va(context, op, result, span),
         FnContext::Comptime(_) => comptime::intrinsics::va(context, op, result, span),
     }
+}
+
+pub fn assert(
+    context: &mut LocalLoweringContext,
+    condition: HMIRValue,
+    message: String,
+    span: &TokenRange
+) -> CHLResult<()> {
+    let ty = types::unit(context.env_mut());
+    internal(context, &InternalOp::Assert { condition, message }, ty, span)?;
+    Ok(())
+}
+
+pub fn assume(
+    context: &mut LocalLoweringContext,
+    condition: HMIRValue,
+    span: &TokenRange
+) -> CHLResult<()> {
+    let ty = types::unit(context.env_mut());
+    internal(context, &InternalOp::Assume { condition }, ty, span)?;
+    Ok(())
 }

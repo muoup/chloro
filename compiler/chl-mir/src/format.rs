@@ -1038,9 +1038,7 @@ fn write_internal_intrinsic<T: MTRegistry>(
             "internal.assert",
             |f, unit, function, _| {
                 write_value(f, unit, function, condition)?;
-                if let Some(message) = message {
-                    write!(f, ", {message:?}")?;
-                }
+                write!(f, ", {message:?}")?;
                 Ok(())
             },
         ),

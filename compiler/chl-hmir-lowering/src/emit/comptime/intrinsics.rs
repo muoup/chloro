@@ -370,7 +370,7 @@ pub fn internal(
             }
         }
         InternalOp::Assert { condition, message } => match int_value(condition, span)? {
-            0 => Err(hmir_error(span, &mir::COMPTIME_ASSERTION, message.clone())),
+            0 => Err(hmir_error(span, &mir::COMPTIME_ASSERTION, Some(message.clone()))),
             _ => Ok(HMIRValue::new(result, HMIRImmValue::Unit)),
         },
         InternalOp::Assume { .. } => Ok(HMIRValue::new(result, HMIRImmValue::Unit)),
