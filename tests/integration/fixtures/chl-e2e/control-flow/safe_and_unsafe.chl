@@ -12,7 +12,7 @@
 comptime int safe_frozen = 5;
 int threshold = 4;
 
-comptime int checked_frozen(int value) where pre: (value > threshold) {
+comptime int checked_frozen(int value) pre: (value > threshold) {
     return value;
 }
 
@@ -29,7 +29,7 @@ static int contract_helper(int value) {
 }
 
 static int checked_safe(int value) safe
-where pre: (@unsafe(contract_helper(value)) > value && value > safe_frozen)
+pre: (@unsafe(contract_helper(value)) > value && value > safe_frozen)
 {
     return value + 1;
 }

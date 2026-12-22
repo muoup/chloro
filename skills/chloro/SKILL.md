@@ -54,7 +54,7 @@ const char* cstr = greeting;
 - **Adoption**: `auto alias = @ownership.adopt(@unsafe(source));` binds an owned local directly to `source`'s storage (unsafe; `source` must stay live).
 - **`defer`**: `defer cleanup(move res);` runs in LIFO order on every scope exit (`return`, `break`, `continue`), after computing a `return` value.
 - **Safety**: `safe` functions restrict raw pointer dereference/member access, calling non-`safe` functions, ptr↔int casts, raw-to-`ref*` conversions, `@ownership.leak`, `@ownership.adopt`, and moving `@unsafe_move` values to `@unsafe(expr)` or `@unsafe { ... };`.
-- **Contracts**: `where pre: (cond), post(res): (cond)` (or `post: (cond)`). Predicates must be pure unless wrapped in `@unsafe`.
+- **Contracts**: `pre: (cond), post(res): (cond)` (or `post: (cond)`). Predicates must be pure unless wrapped in `@unsafe`.
 
 ```chl
 struct Handle : @nodrop { int fd; };
@@ -119,13 +119,13 @@ fn* diff(int, int) -> int =
 
 ## Modules, C interop, `chl.lua`, and CLI
 
-- **Imports & visibility**: declarations are `private:` by default; use `public:` / `private:` sections. `import std::optional as opt;`, grouped `import std::{collections::vector, optional} as std;`, or `as _` to import into root.
+- **Imports & visibility**: declarations are `private:` by default; use `public:` / `private:` sections. Imports are always absolute with a mounted prefix (no relative imports): `import std::optional as opt;`, grouped `import std::{collections::vector, optional} as std;`, or `as _` to import into root. In single-file mode, only `std::` imports are allowed.
 - **C interop**: `extern "C":` sets C linkage (private by default; `public extern "C":` exports bindings and marks declarations for `ffi-lib` header generation). `#include <...>` uses C linkage and inherits current visibility.
 - **`chl.lua` project config**:
-  - `package("name")`, `source_root("src")`, `stdlib("std")`, `core([prefix[, replacement]])` (`hosted()` default, `bare()` for no-libc), `dep(path[, prefix[, replacement]])` (replacement substitutes that package graph-wide; `dep(".", "self")` self-mounts), `builtin("std"|"core")`.
+  - `package("name"[, "prefix"])` (rejects `"_"`; `prefix` sets the package's sole self-import prefix, defaulting to `name`), `source_root("src")`, `stdlib([prefix])`, `core([prefix[, replacement]])` (`hosted()` default, `bare()` for no-libc), `dep(path[, prefix[, replacement]])` (omitted/`nil` mounts using the declared dependency's prefix, `"_"` is unmounted, replacement substitutes that package graph-wide; self-dependencies including `dep(".", ...)` are rejected), `builtin("std"|"core")`.
   - `include(path[, alias])`, `define(name[, val])`, `link(...)`, `object(...)`, `flags(...)`.
-  - Profiles: `debug_profile()` or `profile("release"[, base])` with `:backend("cranelift"|"llvm")`, `:optimize("O0"|"O1"|"O2"|"O3"|"Osize"|"Ofast")`, `:no_assert([bool])`, `:no_analysis([bool])`, `:strict("explicit-return"[, bool])`, `:define(...)`.
-  - Targets: `target("app", "executable"):match("main.chl"):exclude(...)`; `target("api", "ffi-lib"):headers("api.chl")` + `:ffi_lib_c_include(path, name[, alias])`; `library():match("**/*.chl")`.
+  - Profiles (chainable methods): `debug_profile()` or `profile("release"[, base])` with `:backend("cranelift"|"llvm")`, `:optimize("O0"|"O1"|"O2"|"O3"|"Osize"|"Ofast")`, `:no_assert([bool])`, `:no_analysis([bool])`, `:strict("explicit-return"[, bool])`, `:define(...)`.
+  - Targets & libraries (chainable methods): `target("app", "executable"):match("main.chl"):exclude(...)`; `target("api", "ffi-lib"):headers("api.chl"):ffi_lib_c_include(path, name[, alias])`; `library():match("**/*.chl")`.
 - **CLI**: `chloro <files...> [-c] [-o out] [-I dir] [-D k=v]`, `chloro init <name>`, `chloro build [targets...] [-p profile]`, `chloro run [target] [-p profile] [-- args...]`, `chloro doc [path] [-o out]`.
   - Overrides & freestanding flags: `--backend-cranelift`/`--backend-llvm`, `-O0`..`-O3`/`-Os`/`-Ofast`, `--core=hosted|bare`, `-Wexplicit-return`/`-Wno-explicit-return`, `--unsafe`, `--unsafe-no-assert`, `--unsafe-no-analysis`, `--freestanding`, `--nostdlib`, `--nostdinc`, `--no-red-zone`, `--code-model=...`, `--reloc-model=...`, `--target-features=...`.
 

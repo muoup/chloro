@@ -507,7 +507,6 @@ pub enum KeywordType {
     Emit,
     Defer,
     Then,
-    Where,
     Safe,
     Hole,
 
@@ -602,7 +601,6 @@ impl TokenKind {
                     KeywordType::Emit => "emit",
                     KeywordType::Defer => "defer",
                     KeywordType::Then => "then",
-                    KeywordType::Where => "where",
                     KeywordType::Safe => "safe",
                     KeywordType::Hole => "_",
                     KeywordType::Precondition => "pre",
@@ -701,7 +699,6 @@ impl From<String> for TokenKind {
 
             "safe" => TokenKind::Keyword(KeywordType::Safe),
             "_" => TokenKind::Keyword(KeywordType::Hole),
-            "where" => TokenKind::Keyword(KeywordType::Where),
             "pre" => TokenKind::Keyword(KeywordType::Precondition),
             "post" => TokenKind::Keyword(KeywordType::Postcondition),
 

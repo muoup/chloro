@@ -89,7 +89,7 @@ pub fn compiler_config(
         dump: false,
         internal_directory: internal_directory.to_path_buf(),
         packages,
-        module_mode: true,
+        module_mode: false,
         record_lsp_data: false,
         link_entries: vec![],
         native_objects: vec![],

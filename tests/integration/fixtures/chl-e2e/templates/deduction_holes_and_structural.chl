@@ -130,7 +130,7 @@ static usize ih_explicit_hole(comptime type T = _, ih_buffer(T, .N = _)& value)
     => sizeof(value.data) / sizeof(T);
 static T ih_first(ih_buffer(_: T)& value) => (T)value.data[0];
 static int ih_doubled(ih_buffer(_: T, .N = _: N)& value)
-where pre: (sizeof(T) == sizeof(int))
+pre: (sizeof(T) == sizeof(int))
     => N * 2;
 static usize ih_both(ih_buffer(int)& left, ih_buffer(int)& right) => ih_length(left) + ih_length(right);
 static usize ih_ordinary_default(ih_fixed()& value) => sizeof(value.data) / sizeof(int);

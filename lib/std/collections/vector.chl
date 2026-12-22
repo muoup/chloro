@@ -20,8 +20,7 @@ comptime auto vector::default_allocator(type T) -> @type(vector::allocator_type(
     => std::default_allocator(@builtin.align_of(T));
 
 comptime type vector(type T, std::allocator(@builtin.align_of(T)) A = vector::default_allocator(T))
-    where 
-        pre: (@unsafe(vector::valid_inner(T))),
+    pre: (@unsafe(vector::valid_inner(T))),
     = @strong struct : @nodrop {
         std::allocation(A) alloc;
         usize length;
@@ -46,7 +45,7 @@ usize vector::length(vector(_, .A = _)& this) => this.length;
 usize vector::capacity(vector(_: T, .A = _)& this) => this.alloc.size / sizeof(T);
 
 void vector::drop(vector(_: T, .A = _: A) this)
-    where pre: (!@type.is_nodrop(T))
+    pre: (!@type.is_nodrop(T))
 {
     @unpack(move this) {
         alloc: alloc,
@@ -71,7 +70,7 @@ void vector::drop_with(vector(_: T, .A = _: A) this, comptime fn destructor(+^T)
 }
 
 void vector::reserve(vector(_: T, .A = _: A)& this, usize capacity)
-where pre: (!@type.is_unsafe_move(T))
+pre: (!@type.is_unsafe_move(T))
 {
     if (capacity <= this |> vector::capacity()) return;
 
@@ -79,7 +78,7 @@ where pre: (!@type.is_unsafe_move(T))
 }
 
 void vector::push(vector(_: T, .A = _)& this, T object)
-where pre: (!@type.is_unsafe_move(T))
+pre: (!@type.is_unsafe_move(T))
 {
     if (this |> vector::length() == this |> vector::capacity()) {
         usize capacity = this |> vector::capacity() == 0 ? initialization_size : this |> vector::capacity() * 2;
@@ -128,7 +127,7 @@ vector(@type.unqualify(T), .A = A) vector::from_span(
     std::span(T) this,
     comptime vector::allocator_type(T) A = vector::default_allocator(T)
 )
-where pre: (!@type.is_unsafe_move(T) && !@type.is_nodrop(T) && !@type.is_nocopy(T))
+pre: (!@type.is_unsafe_move(T) && !@type.is_nodrop(T) && !@type.is_nocopy(T))
 {
     auto values = vector::with_capacity(@type.unqualify(T), .A = A, this.length);
     for (usize i = 0; i < this.length; i++) {
@@ -140,7 +139,7 @@ where pre: (!@type.is_unsafe_move(T) && !@type.is_nodrop(T) && !@type.is_nocopy(
 private:
 
 usize allocation_size(comptime type T, usize capacity)
-where pre: (sizeof(T) != 0)
+pre: (sizeof(T) != 0)
 {
     if (capacity > ((usize) -1) / sizeof(T)) std::panic("Vector capacity overflow");
     return capacity * sizeof(T);

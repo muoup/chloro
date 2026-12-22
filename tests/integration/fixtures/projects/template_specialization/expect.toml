@@ -1,0 +1,15 @@
+[[build]]
+targets = ["specialization"]
+
+[[run]]
+target = "specialization"
+stdout = """
+basic 15 16.00
+double 8.14
+dbl_member 42 43
+global_tmpl 1 2
+tmpl_inc 10
+tmpl_recv 1
+rt_spec applied 42 | values 1 2 3.5 7 | recursion 120 1 24 | offsets 13 23 24 | effects 2 2 updated 9
+dep_calls 42 17 5 | aliases 5 5 | bounds 3 | recursive 9 4 | agg 6 | eff 12 wide 42
+"""

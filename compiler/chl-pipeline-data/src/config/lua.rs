@@ -15,7 +15,7 @@ use mlua::{
     Value, VmState,
 };
 
-use self::state::{FfiIncludeDraft, Shared, State};
+use self::state::{DepPrefix, FfiIncludeDraft, Shared, State};
 use self::values::{error_message, fail};
 use crate::config::schema::{
     Core, FfiInclude, Mount, PackageConfig, ProfileConfig, ProjectConfig, TargetConfig, TargetKind,
@@ -147,6 +147,7 @@ fn assemble_packages(state: &State, graph: &graph::Graph) -> std::result::Result
     for &index in &graph.packages {
         let draft = &state.packages[index];
         let name = draft.name.clone().expect("packages declare their name before assembly");
+        let own_prefix = draft.prefix.clone().unwrap_or_else(|| name.clone());
         let root = draft.script.parent().unwrap_or(Path::new("")).to_path_buf();
         if let Some(other) = packages.iter().find(|package| package.name == name) {
             return Err(format!(
@@ -156,34 +157,49 @@ fn assemble_packages(state: &State, graph: &graph::Graph) -> std::result::Result
         }
         let source_root = draft.source_root.clone().unwrap_or_else(|| root.clone());
         let mut deps = Vec::new();
-        let mut mounts = Vec::new();
+        let mut mounts: Vec<Mount> = Vec::new();
         for dep in &draft.deps {
             let target = graph.index(dep.package);
             let selected = graph.packages[target];
+            if selected == index {
+                return Err(format!(
+                    "package '{name}' cannot depend on itself; use package(name, prefix) to set its import prefix"
+                ));
+            }
             let provider = &state.packages[selected];
             if provider.library.is_none() {
                 return Err(format!("{} declares no library() to depend on", provider.label()));
             }
-            if selected != index && !deps.contains(&target) {
+            if !deps.contains(&target) {
                 deps.push(target);
             }
-            let Some(prefix) = &dep.prefix else { continue };
-            let mount = Mount { prefix: prefix.clone(), target };
-            let clashes = [
-                source_root.join(&mount.prefix),
-                source_root.join(format!("{}.chl", mount.prefix)),
-            ];
-            if let Some(path) = clashes.iter().find(|path| path.exists()) {
+            let prefix = match &dep.prefix {
+                DepPrefix::Unmounted => continue,
+                DepPrefix::Explicit(prefix) => prefix.clone(),
+                DepPrefix::Default => {
+                    let declared = &state.packages[dep.package];
+                    let declared_name = declared
+                        .name
+                        .as_ref()
+                        .expect("declared dependencies declare their name before assembly");
+                    declared.prefix.clone().unwrap_or_else(|| declared_name.clone())
+                }
+            };
+            if prefix == own_prefix {
                 return Err(format!(
-                    "package '{name}' mounts '{}', which clashes with '{}'",
-                    mount.prefix,
-                    path.display()
+                    "package '{name}' mounts '{prefix}', which clashes with its own import prefix"
                 ));
             }
-            mounts.push(mount);
+            if mounts.iter().any(|existing| existing.prefix == prefix) {
+                return Err(format!(
+                    "package '{name}' mounts module prefix '{prefix}' more than once"
+                ));
+            }
+            mounts.push(Mount { prefix, target });
         }
         packages.push(PackageConfig {
             name,
+            prefix: own_prefix,
             root,
             source_root,
             mounts,

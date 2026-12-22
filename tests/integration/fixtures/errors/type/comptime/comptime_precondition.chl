@@ -1,2 +1,2 @@
-comptime int bad(int x) where pre: (x > 0) { return x; }
+comptime int bad(int x) pre: (x > 0) { return x; }
 int value = bad(-1);

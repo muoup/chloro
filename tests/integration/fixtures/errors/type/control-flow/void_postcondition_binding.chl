@@ -1,4 +1,4 @@
-void touch(int value) where post(result): (value > 0) {}
+void touch(int value) post(result): (value > 0) {}
 
 int main() {
     touch(1);

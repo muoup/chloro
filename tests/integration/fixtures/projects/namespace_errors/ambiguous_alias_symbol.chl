@@ -1,0 +1,6 @@
+import ns_err::_ambiguous_a as lib;
+import ns_err::_ambiguous_b as lib;
+
+int main() {
+    return lib::helper();
+}

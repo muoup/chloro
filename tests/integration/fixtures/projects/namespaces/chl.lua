@@ -1,0 +1,11 @@
+package("ns")
+stdlib()
+
+target("includes_and_c_interop", "executable")
+    :match("includes_and_c_interop.chl")
+target("resolution_and_shadowing", "executable")
+    :match("resolution_and_shadowing.chl")
+target("visibility_and_symbols", "executable")
+    :match("visibility_and_symbols.chl")
+target("imports_and_aliases", "executable")
+    :match("imports_and_aliases.chl")

@@ -1,4 +1,4 @@
-int positive(int value) safe where pre: (value > 0) {
+int positive(int value) safe pre: (value > 0) {
     return value;
 }
 

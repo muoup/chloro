@@ -1,0 +1,19 @@
+[[build]]
+profile = "chained"
+targets = ["ok"]
+
+[[run]]
+target = "ok"
+stdout = "ok 61 42\n"
+
+[[error]]
+targets = ["bad_bare"]
+code = "D0019"
+
+[[error]]
+targets = ["bad_name"]
+code = "D0019"
+
+[[error]]
+targets = ["bad_repl_prefix"]
+code = "D0019"

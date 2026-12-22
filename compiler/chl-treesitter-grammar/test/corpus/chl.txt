@@ -307,7 +307,7 @@ struct Pair {
     int right;
 };
 
-int sum(Pair pair) safe where pre: (true), post(ret): (ret >= 0) {
+int sum(Pair pair) safe pre: (true), post(ret): (ret >= 0) {
     @unpack(move pair) {
         left: left,
         right: right,
@@ -351,7 +351,6 @@ int sum(Pair pair) safe where pre: (true), post(ret): (ret >= 0) {
           (declarator
             (identifier)))))
     (function_contract
-      (keyword)
       (keyword)
       (contract_clause
         (keyword)

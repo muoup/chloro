@@ -7,11 +7,11 @@
 /* CHL-STDOUT-NEXT: postcondition checked */
 /* CHL-STDOUT-NEXT: fn_contract 10 */
 /* CHL-STDOUT-NEXT: fixed_point 1 100 */
+/* CHL-STDOUT-NEXT: syntax_cases 7 12 9 16 */
 
 #include <stdio.h>
 
 static int add_positive(int a, int b)
-where
     pre: (a > 0 && b > 0),
     post(result): (result > a && result > b)
 {
@@ -34,36 +34,36 @@ static int counted(int value) {
     return value;
 }
 
-static int twice(int x) where pre: (x > 0), post(r): (r == x * 2) {
+static int twice(int x) pre: (x > 0), post(r): (r == x * 2) {
     x = x + 100;
     return (x - 100) * 2;
 }
 
-static int successor(int x) where post(r): (r > x) => x + 1;
+static int successor(int x) post(r): (r > x) => x + 1;
 
-static void bump(int* p) where pre: (p != 0), post: (*p > 0) {
+static void bump(int* p) pre: (p != 0), post: (*p > 0) {
     if (*p > 5) {
         return;
     }
     *p = 7;
 }
 
-static int peek_nocopy(nocopy_struct& o) where pre: (o.value > 0), post(r): (r == o.value) {
+static int peek_nocopy(nocopy_struct& o) pre: (o.value > 0), post(r): (r == o.value) {
     return o.value;
 }
 
-static int consume_nocopy(nocopy_struct o) where pre: (o.value > 0), post(r): (r == o.value) {
+static int consume_nocopy(nocopy_struct o) pre: (o.value > 0), post(r): (r == o.value) {
     return o.value;
 }
 
-static int factorial(int n) where pre: (n >= 0), post(r): (r >= n) {
+static int factorial(int n) pre: (n >= 0), post(r): (r >= n) {
     if (n == 0) {
         return 1;
     }
     return n * factorial(n - 1);
 }
 
-static T scaled(comptime type T, comptime int k, T v) where pre: (k > 0), post(r): (r == v * k) => v * k;
+static T scaled(comptime type T, comptime int k, T v) pre: (k > 0), post(r): (r == v * k) => v * k;
 
 static void test_contract_semantics() {
     int a = 3;
@@ -77,7 +77,7 @@ static void test_contract_semantics() {
         observed, consumed, contract_evals);
 }
 
-static int side_effect_contract(int input) where
+static int side_effect_contract(int input)
     pre: (@unsafe(printf("precondition checked\n"))),
     post: (@unsafe(printf("postcondition checked\n")))
 {
@@ -91,13 +91,13 @@ static void test_function_contract() {
 }
 
 static int choose_fixed_point(int condition) safe
-where post(result): (result == 1)
+post(result): (result == 1)
 {
     return condition ? 0 : 1;
 }
 
 static int count_fixed_point() safe
-where post(result): (result == 100)
+post(result): (result == 100)
 {
     int index = 0;
     while (index < 100) {
@@ -110,10 +110,33 @@ static void test_analysis_fixed_point() {
     printf("fixed_point %d %d\n", choose_fixed_point(0), count_fixed_point());
 }
 
+static int trailing_comma_contract(int x)
+    safe
+    pre: (x > 0),
+    post(r): (r == x + 1),
+{
+    return x + 1;
+}
+
+static int call_checked_cb(int (*cb)(int x) pre: (x > 0), int y) {
+    return cb(y);
+}
+
+static int inc_positive(int x) => x + 1;
+
+static void test_syntax_cases() {
+    int where = 7;
+    int a = trailing_comma_contract(11);
+    int b = call_checked_cb(inc_positive, 8);
+    int c = add_positive(where, b);
+    printf("syntax_cases %d %d %d %d\n", where, a, b, c);
+}
+
 int main() {
     test_basic_contract();
     test_contract_semantics();
     test_function_contract();
     test_analysis_fixed_point();
+    test_syntax_cases();
     return 0;
 }

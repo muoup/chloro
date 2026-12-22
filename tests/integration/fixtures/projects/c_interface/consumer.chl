@@ -1,4 +1,4 @@
-import api;
+import exports::api as api;
 
 int main() {
     api::Standalone value = {3};

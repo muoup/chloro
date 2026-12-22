@@ -21,6 +21,5 @@ comptime ^unreachable _return(comptime type T = _, ^T value) => emit .{ return v
 comptime ^T ref* address_of(type T = _, ^T& value) => emit &value;
 comptime ^T& dereference(type T = _, ^T ref* value) => emit *value;
 comptime ^T copy(type T = _, ^T& value)
-    where
-        pre: (!@type.is_nocopy(T))
+    pre: (!@type.is_nocopy(T))
     => emit @ownership.copy(value);

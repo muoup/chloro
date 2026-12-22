@@ -34,8 +34,10 @@ impl HMIRUnitBuilder {
     ) -> Self {
         let mut imports = Vec::<NamespacePath>::new();
         for path in hir.imports.iter().flat_map(|import| &import.paths) {
-            if !imports.contains(&path.resolved) {
-                imports.push(path.resolved.clone());
+            if let Some(resolved) = &path.resolved
+                && !imports.contains(resolved)
+            {
+                imports.push(resolved.clone());
             }
         }
 

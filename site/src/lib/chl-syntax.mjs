@@ -34,7 +34,6 @@ const chlKeywordWords = [
     "typedef",
     "union",
     "unsafe",
-    "where",
     "while",
     "yield",
 ];

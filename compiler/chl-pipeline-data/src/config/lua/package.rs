@@ -5,14 +5,16 @@ use mlua::{Lua, Result, Value, Variadic};
 
 use crate::config::CONFIG_FILE;
 use crate::config::lua::global;
-use crate::config::lua::state::{Dependency, Shared};
+use crate::config::lua::state::{DepPrefix, Dependency, Shared};
 use crate::config::lua::values::{define, fail, identifier, links, string};
 use crate::config::schema::{Core, IncludeSpec, IncludeSpecSource};
 
 const GLOB_CHARACTERS: &[char] = &['*', '?', '['];
 
 pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
-    global(lua, state, "package", |lua, state, name: Value| declare_name(lua, state, &name))?;
+    global(lua, state, "package", |lua, state, (name, prefix): (Value, Value)| {
+        declare_package(lua, state, &name, &prefix)
+    })?;
     global(lua, state, "source_root", |lua, state, path: Value| {
         let path = state.borrow().directory().join(string(lua, &path, "source_root")?);
         let mut state = state.borrow_mut();
@@ -105,32 +107,65 @@ pub(super) fn resolve(lua: &Lua, state: &Shared, path: &Value, what: &str) -> Re
     from_path(state, path).map_err(|error| fail(lua, error))
 }
 
-fn declare_name(lua: &Lua, state: &Shared, name: &Value) -> Result<()> {
-    let name = identifier(lua, name, "package name")?;
+fn declare_package(lua: &Lua, state: &Shared, name: &Value, prefix: &Value) -> Result<()> {
+    let name = package_ident(lua, name, "package name")?;
+    let prefix = match prefix {
+        Value::Nil => None,
+        other => Some(package_ident(lua, other, "package prefix")?),
+    };
     let mut state = state.borrow_mut();
     let package = state.package();
     if package.name.is_some() {
         return Err(fail(lua, "package is declared more than once"));
     }
     package.name = Some(name);
+    package.prefix = prefix;
     Ok(())
+}
+
+fn package_ident(lua: &Lua, value: &Value, what: &str) -> Result<String> {
+    let name = identifier(lua, value, what)?;
+    if name == "_" {
+        return Err(fail(lua, format!("{what} cannot be '_'")));
+    }
+    Ok(name)
 }
 
 fn dep(lua: &Lua, state: &Shared, package: usize, prefix: Value, replacement: Value) -> Result<()> {
     let prefix = match prefix {
-        Value::Nil => None,
-        value => Some(identifier(lua, &value, "module prefix")?),
+        Value::Nil => DepPrefix::Default,
+        value => {
+            let ident = identifier(lua, &value, "module prefix")?;
+            if ident == "_" {
+                DepPrefix::Unmounted
+            } else {
+                DepPrefix::Explicit(ident)
+            }
+        }
     };
+    let current = state.borrow().current;
+    if package == current {
+        return Err(fail(
+            lua,
+            "a package cannot depend on itself; use package(name, prefix) to set its import prefix",
+        ));
+    }
     let forced = state.borrow().core_override;
     let replacement = match (forced, replacement) {
         (Some((from, to)), _) if package == from => Some(to),
         (_, Value::Nil) => None,
         (_, path) => Some(resolve(lua, state, &path, "dependency replacement")?),
     };
+    if replacement == Some(current) {
+        return Err(fail(
+            lua,
+            "a package cannot depend on itself; use package(name, prefix) to set its import prefix",
+        ));
+    }
     let mut state = state.borrow_mut();
     let draft = state.package();
-    if let Some(prefix) = &prefix
-        && draft.deps.iter().any(|dep| dep.prefix.as_ref() == Some(prefix))
+    if let DepPrefix::Explicit(prefix) = &prefix
+        && draft.deps.iter().any(|dep| matches!(&dep.prefix, DepPrefix::Explicit(existing) if existing == prefix))
     {
         return Err(fail(lua, format!("module prefix '{prefix}' is mounted more than once")));
     }

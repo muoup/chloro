@@ -5,7 +5,7 @@ import std::{
     memory::{allocation, allocator}
 } as std;
 
-import raw;
+import core::raw as raw;
 
 extern "C":
 
@@ -32,13 +32,12 @@ comptime auto default_allocator(usize minimum_alignment) -> std::allocator(minim
 void memcpy(u8* dest, const u8* src, usize len) { (u8*) raw::memcpy(dest, src, len); }
 void memmove(u8* dest, const u8* src, usize len) { (u8*) raw::memmove(dest, src, len); }
 void memset(u8* dest, u8 ch, usize count) { raw::memset(dest, ch, count); }
-bool memcmp(const u8 *buff1, const u8 *buff2, usize n) => raw::memcmp(buff1, buff2, n);
+int memcmp(const u8 *buff1, const u8 *buff2, usize n) => raw::memcmp(buff1, buff2, n);
 
 private:
 
 comptime auto allocator::malloc(usize minimum_alignment) -> std::allocator(minimum_alignment)
-    where
-        pre: (minimum_alignment <= MALLOC_ALIGNMENT)
+    pre: (minimum_alignment <= MALLOC_ALIGNMENT)
     => {
         .allocate = heap_allocate,
         .deallocate = heap_free,

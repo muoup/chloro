@@ -1,0 +1,5 @@
+import my_pkg::helper;
+
+int main() {
+    return 0;
+}

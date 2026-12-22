@@ -17,6 +17,7 @@ pub struct PackageId(u32);
 #[derive(Debug, Clone)]
 pub struct Package {
     pub name: Option<CHLIdent>,
+    pub prefix: Option<CHLIdent>,
     pub builtin: bool,
     pub intrinsic: bool,
     pub source_root: PathBuf,
@@ -31,6 +32,7 @@ impl Package {
     pub fn new(name: Option<CHLIdent>, source_root: PathBuf) -> Self {
         Self {
             name,
+            prefix: None,
             builtin: false,
             intrinsic: false,
             source_root,
@@ -81,13 +83,19 @@ impl Packages {
     }
 
     pub fn scope(&self, id: PackageId) -> ImportScope {
-        let mounts = self
-            .get(id)
-            .mounts
-            .iter()
-            .map(|(prefix, target)| (prefix.clone(), self.namespace(*target)))
-            .collect();
-        ImportScope::new(self.namespace(id), mounts)
+        let package = self.get(id);
+        let mut mounts =
+            Vec::with_capacity(package.mounts.len() + usize::from(package.prefix.is_some()));
+        if let Some(prefix) = &package.prefix {
+            mounts.push((prefix.clone(), self.namespace(id)));
+        }
+        mounts.extend(
+            package
+                .mounts
+                .iter()
+                .map(|(prefix, target)| (prefix.clone(), self.namespace(*target))),
+        );
+        ImportScope::new(mounts)
     }
 
     pub fn owner(&self, source: &Path) -> Option<PackageId> {
@@ -113,20 +121,11 @@ impl Packages {
     }
 
     pub fn locate(&self, namespace: &NamespacePath) -> Option<CompilationUnit> {
-        let named = namespace.segments().split_first().and_then(|(first, rest)| {
-            self.ids()
-                .find(|id| self.get(*id).name.as_ref() == Some(first))
-                .map(|id| (id, rest))
-        });
-        let anonymous = || {
-            self.ids()
-                .find(|id| self.get(*id).name.is_none())
-                .map(|id| (id, namespace.segments()))
-        };
-        let (id, rest) = named.or_else(anonymous)?;
+        let (first, rest) = namespace.segments().split_first()?;
         if rest.is_empty() {
             return None;
         }
+        let id = self.ids().find(|id| self.get(*id).name.as_ref() == Some(first))?;
 
         let stem = rest
             .iter()

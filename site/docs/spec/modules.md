@@ -12,7 +12,7 @@ import std::optional as opt;
 import std::{collections::vector, optional} as std;
 ```
 
-An import exposes public declarations through the module path or its alias. Grouped imports expand into leaf imports with the same alias. `as _` places imported names at the root.
+An import exposes public declarations through the module path or its alias. All imports must start with a mounted package prefix (the package's own `package(name, prefix)` alias, a mounted `dep(...)`, or `std::`). Relative imports are not supported. In single-file mode, only `std::` imports are available. Grouped imports expand into leaf imports with the same alias. `as _` places imported names at the root.
 
 ```chl
 opt::opt(int) value = opt::opt(int)::none();

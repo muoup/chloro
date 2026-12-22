@@ -1,0 +1,6 @@
+/* CHL-ERROR: unknown symbol */
+import ns_err::_static_visibility as dep;
+
+int main() {
+    return dep::package_default_static;
+}

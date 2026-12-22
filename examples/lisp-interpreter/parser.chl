@@ -3,7 +3,7 @@ import std::collections::vector as std;
 import std::collections::string as std;
 import std::io::stdio as std;
 
-import ast as _;
+import lisp_interpreter::ast as _;
 
 extern "C":
 

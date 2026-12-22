@@ -5,8 +5,8 @@ import std::collections::string as std;
 import std::functional as std;
 import std::collections::span as std;
 
-import ast as _;
-import parser;
+import lisp_interpreter::ast as _;
+import lisp_interpreter::parser as parser;
 
 #include <stdlib.h>
 
@@ -18,7 +18,7 @@ void interpret(lisp_node& node) {
         .program_length = 0
     };
 
-    interpreter::interpreter::interpret(interpret, node);
+    interpreter::interpret(interpret, node);
 }
 
 void run(const str ref* source) {

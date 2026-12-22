@@ -3,7 +3,7 @@
 #include <stdio.h>
 
 constexpr int add_checked(comptime int amount, int value)
-where pre: (value > 0), post(result): (result == value + amount)
+pre: (value > 0), post(result): (result == value + amount)
 {
     return value + amount;
 }
@@ -35,7 +35,7 @@ comptime type provider_fn = fn(int) -> policy_cfg;
 comptime type provider_ref = provider_fn&;
 
 comptime policy_cfg fixed_policy(policy_cfg policy, int expected, int actual)
-where pre: (expected == actual)
+pre: (expected == actual)
     => policy;
 
 comptime provider_fn make_provider(policy_cfg policy) => fixed_policy(policy, 1);

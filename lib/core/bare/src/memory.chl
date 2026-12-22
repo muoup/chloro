@@ -2,12 +2,12 @@ import std::memory::allocator as std;
 
 public:
 
-bool memcmp(const u8* buff1, const u8* buff2, usize len) {
+int memcmp(const u8* buff1, const u8* buff2, usize len) {
     while (len--) {
-        if (*buff1++ != *buff2++) return false;
+        if (*buff1++ != *buff2++) return *buff1 - *buff2;
     }
 
-    return true;
+    return 0;
 }
 
 void memcpy(u8* dest, const u8* src, usize len) {
@@ -28,7 +28,7 @@ void memmove(u8* dest, const u8* src, usize len) {
 }
 
 void memset(u8* dest, u8 ch, usize count) {
-    while (count--) *((u8*) dest) = ch;
+    while (count--) *((u8*) dest++) = ch;
 }
 
 comptime auto default_allocator(usize minimum_alignment) -> std::allocator(minimum_alignment) {

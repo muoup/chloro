@@ -39,8 +39,8 @@ comptime int single_evaluation() {
     return result * 100 + calls;
 }
 
-comptime int preconditioned(int value) where pre: (value > 0) => value + 2;
-comptime int postconditioned(int value) where post(result): (result > value) => value + 3;
+comptime int preconditioned(int value) pre: (value > 0) => value + 2;
+comptime int postconditioned(int value) post(result): (result > value) => value + 3;
 
 constexpr int sum_to(int value) {
     if (value <= 0) return 0;
@@ -239,13 +239,13 @@ static void implicit_void() => noop_fn();
 static int implicit_yield() => .{ yield 42; };
 
 static int rt_positive(int x) safe
-where pre: (x > 0), post(result): (result > x)
+pre: (x > 0), post(result): (result > x)
 {
     return x + 1;
 }
 
 comptime int ct_positive(int x)
-where pre: (x > 0), post(result): (result > x)
+pre: (x > 0), post(result): (result > x)
 {
     return x + 1;
 }

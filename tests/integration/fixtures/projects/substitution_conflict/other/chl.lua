@@ -1,4 +1,4 @@
 package("other")
-core(nil, bare())
+core("_", bare())
 
 library()

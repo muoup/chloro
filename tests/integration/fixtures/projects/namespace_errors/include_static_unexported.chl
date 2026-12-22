@@ -1,0 +1,6 @@
+/* CHL-ERROR: unknown symbol */
+import ns_err::_include::_public_static_include as ffi;
+
+int main() {
+    return ffi::header_static_helper(1);
+}

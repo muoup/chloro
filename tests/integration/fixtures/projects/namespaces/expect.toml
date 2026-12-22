@@ -1,0 +1,52 @@
+[[build]]
+targets = [
+    "includes_and_c_interop",
+    "resolution_and_shadowing",
+    "visibility_and_symbols",
+    "imports_and_aliases",
+]
+
+[[run]]
+target = "includes_and_c_interop"
+stdout = """
+macro_ctx 7
+included module
+include_state 12
+public extern
+public include
+typed C declarations passed
+"""
+
+[[run]]
+target = "resolution_and_shadowing"
+stdout = """
+decl_scope 7
+priv_alias 4
+priv_friend 5
+res_prio 15
+tag_ctor_shadow 4
+"""
+
+[[run]]
+target = "visibility_and_symbols"
+stdout = """
+canonical 15 11 10 7 12 1.5
+comptime_mod 42 42 42 42 43
+contract_mod 8 12
+deduct_mod 12 12
+tmpl_names 11 12 13 11 7 21 22 23
+global_import 15 25
+"""
+
+[[run]]
+target = "imports_and_aliases"
+stdout = """
+alias_prefix 1
+compound 1
+qualified io
+qualified_union 7
+addr_ctor 11
+root_prio 9
+root_vec 1
+equivalent declarations
+"""

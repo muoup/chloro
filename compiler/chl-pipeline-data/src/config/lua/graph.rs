@@ -3,7 +3,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::config::lua::package;
 use crate::config::lua::run_file;
-use crate::config::lua::state::{Shared, State};
+use crate::config::lua::state::{DepPrefix, Shared, State};
 use crate::config::lua::values::error_message;
 
 pub(super) struct Graph {
@@ -34,19 +34,19 @@ pub(super) fn resolve(lua: &Lua, state: &Shared) -> Result<Graph> {
             }
         }
 
-        let state = state.borrow();
-        let mut redirects = Substitutions::collect(&state, &active, intrinsic);
+        let borrowed = state.borrow();
+        let mut redirects = Substitutions::collect(&borrowed, &active, intrinsic);
         let mut graph = Graph::new(intrinsic);
-        graph.discover(&state, &mut redirects);
+        graph.discover(&borrowed, &mut redirects);
         if graph.packages != active {
             active = graph.packages;
             continue;
         }
-        for index in active {
+        for index in active.iter().copied() {
             if let Some(message) = failures.remove(&index) {
                 return Err(Error::runtime(message));
             }
-            let draft = &state.packages[index];
+            let draft = &borrowed.packages[index];
             if draft.name.is_none() {
                 return Err(Error::runtime(format!(
                     "'{}' does not declare its package with package(\"name\")",
@@ -56,6 +56,34 @@ pub(super) fn resolve(lua: &Lua, state: &Shared) -> Result<Graph> {
         }
         if let Some(message) = redirects.error {
             return Err(Error::runtime(message));
+        }
+        let default_declared = active
+            .iter()
+            .flat_map(|&index| borrowed.packages[index].deps.iter())
+            .filter(|dep| dep.prefix == DepPrefix::Default)
+            .map(|dep| dep.package)
+            .filter(|package| !active.contains(package))
+            .collect::<Vec<_>>();
+        drop(borrowed);
+        for index in default_declared {
+            if loaded.insert(index) {
+                state.borrow_mut().current = index;
+                let file = state.borrow().packages[index].script.clone();
+                if let Err(error) = run_file(lua, &file) {
+                    failures.insert(index, error_message(&error));
+                }
+            }
+            if let Some(message) = failures.remove(&index) {
+                return Err(Error::runtime(message));
+            }
+            let borrowed = state.borrow();
+            let draft = &borrowed.packages[index];
+            if draft.name.is_none() {
+                return Err(Error::runtime(format!(
+                    "'{}' does not declare its package with package(\"name\")",
+                    draft.script.display()
+                )));
+            }
         }
         return Ok(graph);
     }

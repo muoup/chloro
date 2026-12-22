@@ -29,7 +29,7 @@ Pointer-to-integer, integer-to-pointer and pointer reinterpretation conversions 
 ## Contracts
 
 ```chl
-int twice(int x) where pre: (x > 0), post(result): (result == x * 2) {
+int twice(int x) pre: (x > 0), post(result): (result == x * 2) {
     return x * 2;
 }
 ```

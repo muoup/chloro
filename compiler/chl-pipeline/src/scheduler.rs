@@ -123,13 +123,23 @@ fn resolve_import(
             from_token_range(&path.span),
         )
     };
-    let packages = &context.config.packages;
-    let imported = packages.locate(&path.resolved).ok_or_else(unknown_module)?;
-    if !context.config.module_mode && !packages.get(imported.package()).builtin {
-        return Err(CHLError::new(
+    let single_file_import = || {
+        CHLError::new(
             catalogue::SINGLE_FILE_IMPORT.bind(path.written.to_string()),
             from_token_range(&path.span),
-        ));
+        )
+    };
+    let packages = &context.config.packages;
+    let Some(resolved) = &path.resolved else {
+        return Err(if context.config.module_mode {
+            unknown_module()
+        } else {
+            single_file_import()
+        });
+    };
+    let imported = packages.locate(resolved).ok_or_else(unknown_module)?;
+    if !context.config.module_mode && !packages.get(imported.package()).builtin {
+        return Err(single_file_import());
     }
 
     let source = imported.module().as_path();
@@ -183,7 +193,8 @@ fn import_units<'a>(
     imports
         .iter()
         .flat_map(|import| &import.paths)
-        .filter_map(|path| context.config.packages.locate(&path.resolved))
+        .filter_map(|path| path.resolved.as_ref())
+        .filter_map(|resolved| context.config.packages.locate(resolved))
 }
 
 fn import_from_module_path(path: ModulePath) -> Import {
@@ -196,7 +207,7 @@ fn import_from_module_path(path: ModulePath) -> Import {
     Import {
         paths: vec![ImportPath {
             written: namespace.clone(),
-            resolved: namespace,
+            resolved: Some(namespace),
             span: TokenRange::internal(),
         }],
         alias: None,

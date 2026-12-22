@@ -20,7 +20,7 @@ pub struct Import {
 #[derive(Debug, Clone, Readable, Writable)]
 pub struct ImportPath {
     pub written: NamespacePath,
-    pub resolved: NamespacePath,
+    pub resolved: Option<NamespacePath>,
     pub span: TokenRange,
 }
 

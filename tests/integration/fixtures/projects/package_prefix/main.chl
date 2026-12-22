@@ -1,0 +1,10 @@
+#include <stdio.h>
+import mp::helper;
+import default_dep::value as d1;
+import ad::value as d2;
+import dp::value as d3;
+
+int main() {
+    printf("ok %d %d\n", mp::helper::one() + d1::val() + d2::val() + d3::val(), CHAINED_FLAG);
+    return 0;
+}

@@ -15,7 +15,7 @@ auto identity_fn(comptime type T, T value) safe -> T { return value; }
 auto increment_fn(int value) -> int { return value + 1; }
 auto callback_fn() -> fn*(int) -> int { return increment_fn; }
 comptime auto number_alias : type = int;
-comptime auto box_type(comptime type T) -> type where pre: (sizeof(T) > 0) => struct { T value; };
+comptime auto box_type(comptime type T) -> type pre: (sizeof(T) > 0) => struct { T value; };
 
 static void test_trailing_declarations() {
     auto value : int = identity_fn(int, global_seed);

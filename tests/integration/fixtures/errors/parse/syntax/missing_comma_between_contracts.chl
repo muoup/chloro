@@ -1,0 +1,4 @@
+/* CHL-ERROR: expected ',' */
+int bad(int x) pre: (x > 0) post(r): (r == x) {
+    return x;
+}

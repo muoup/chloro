@@ -1,5 +1,4 @@
 void function(int a)
-where
     pre: (a > 0) {}
     
 int main() {

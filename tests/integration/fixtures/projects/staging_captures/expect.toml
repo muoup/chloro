@@ -1,0 +1,24 @@
+[[build]]
+targets = ["staging_captures_and_lifting"]
+
+[[run]]
+target = "staging_captures_and_lifting"
+stdout = """
+app_eager 13
+app_call 5
+app_first 15
+app_call 5
+app_second 15
+app_rest 7 12 ping 21 12
+app_call 9
+app_tail 19 8 23
+cap_frozen 7 7 | repeated 1 1 | alias 12 | dup 3 2
+cap_cleanup 9
+cap_ret 7 | snap 23 23 | imp 42 11
+mat 14 14 6
+lifted_args lifted string 37 4.5 3 5 9 11
+lifted_fns twice 5 | twice 6 | kept 12 | twice 7 | plain 14 | twice 8 | done
+ref_results 5 7 3 | alice!
+runtime_spec 12 5 5
+squash 2 2 3 4 5
+"""

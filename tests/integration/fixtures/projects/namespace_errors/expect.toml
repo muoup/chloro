@@ -1,0 +1,55 @@
+[[error]]
+targets = ["ambiguous_alias_symbol"]
+code = "T0008"
+
+[[error]]
+targets = ["cached_tag_mismatch"]
+code = "T0067"
+
+[[error]]
+targets = ["cross_unit_static_quote"]
+code = "T0017"
+
+[[error]]
+targets = ["extern_c_private_leak"]
+code = "T0001"
+
+[[error]]
+targets = ["extern_c_public_requires_namespace"]
+code = "T0001"
+
+[[error]]
+targets = ["include_incompatible_redeclaration"]
+code = "T0006"
+
+[[error]]
+targets = ["include_local_root_removed"]
+code = "T0002"
+
+[[error]]
+targets = ["include_private_leak"]
+code = "T0001"
+
+[[error]]
+targets = ["include_public_requires_namespace"]
+code = "T0001"
+
+[[error]]
+targets = ["include_static_unexported"]
+code = "T0001"
+
+[[error]]
+targets = ["local_tag_mismatch"]
+code = "T0067"
+
+[[error]]
+targets = ["namespace_alias_ambiguous"]
+code = "T0008"
+
+[[error]]
+targets = ["static_global_unexported"]
+code = "T0001"
+
+[[error]]
+targets = ["self_import"]
+code = "P0019"

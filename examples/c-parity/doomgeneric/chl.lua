@@ -1,7 +1,7 @@
 package("doomgeneric")
 include("upstream/doomgeneric")
 include("../../artifacts/raylib/include")
-dep("../../raylib.lua")
+dep("../../raylib.lua", "_")
 
 debug_profile():backend("llvm")
 

@@ -88,7 +88,7 @@ static auto calc_alignment(
     comptime unsigned long requested = a.alignment,
     T value,
 ) -> unsigned long
-    where pre: (a.alignment >= @builtin.align_of(T)), pre: (requested >= @builtin.align_of(T))
+    pre: (a.alignment >= @builtin.align_of(T)), pre: (requested >= @builtin.align_of(T))
     => requested;
 
 static void test_dependent_defaults() {

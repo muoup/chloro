@@ -1,0 +1,20 @@
+package("my_pkg", "mp")
+stdlib()
+
+dep("dep_default")
+dep("dep_aliased")
+dep("dep_declared", nil, "dep_replaced")
+
+profile("chained")
+    :backend("cranelift")
+    :optimize("O0")
+    :no_assert(false)
+    :no_analysis(false)
+    :strict("explicit-return")
+    :strict("explicit-return", false)
+    :define("CHAINED_FLAG", 42)
+
+target("ok", "executable"):match("main.chl"):exclude("ignored.chl")
+target("bad_bare", "executable"):match("bad_bare.chl")
+target("bad_name", "executable"):match("bad_name.chl")
+target("bad_repl_prefix", "executable"):match("bad_repl_prefix.chl")

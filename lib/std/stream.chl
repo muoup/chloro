@@ -187,7 +187,7 @@ comptime +^bool with_item(type T, ^T value, fn visit(+^borrowed(T), +^T) -> +^bo
 }
 
 comptime +^void discard(type T, ^T value, std::opt(fn(+^T) -> +^void) drop)
-where pre: (!@type.is_nodrop(T) || drop is some(_))
+pre: (!@type.is_nodrop(T) || drop is some(_))
 {
     if (drop is some(auto callback)) return callback(value);
     return emit .{};

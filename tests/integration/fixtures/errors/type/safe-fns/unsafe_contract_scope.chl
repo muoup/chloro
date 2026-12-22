@@ -2,6 +2,6 @@ int helper() {
     return 1;
 }
 
-int bad() safe where pre: (@unsafe(helper()) == 1 && helper() == 1) {
+int bad() safe pre: (@unsafe(helper()) == 1 && helper() == 1) {
     return 1;
 }

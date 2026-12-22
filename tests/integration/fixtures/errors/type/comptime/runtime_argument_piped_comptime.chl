@@ -1,4 +1,4 @@
-/* CHL-ERROR: error[M0010]: parameter 'value' of 'runtime_argument_piped_comptime::take_address' requires a comptime value */
+/* CHL-ERROR: error[M0010]: parameter 'value' of 'take_address' requires a comptime value */
 /* CHL-ERROR: note: variable 'items' is not available during comptime evaluation */
 
 comptime type box(type T) => struct {

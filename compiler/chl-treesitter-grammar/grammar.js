@@ -56,7 +56,6 @@ const KEYWORDS = [
     "typedef",
     "union",
     "volatile",
-    "where",
     "while",
     "yield",
 ];
@@ -744,19 +743,8 @@ module.exports = grammar({
 
         function_contract: ($) =>
             choice(
-                seq(
-                    keyword($, "safe"),
-                    optional(
-                        seq(
-                            keyword($, "where"),
-                            commaSep1($.contract_clause),
-                        ),
-                    ),
-                ),
-                seq(
-                    keyword($, "where"),
-                    commaSep1($.contract_clause),
-                ),
+                seq(keyword($, "safe"), optional(commaSep1($.contract_clause))),
+                commaSep1($.contract_clause),
             ),
 
         contract_clause: ($) =>

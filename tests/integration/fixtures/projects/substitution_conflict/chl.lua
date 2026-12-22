@@ -1,5 +1,5 @@
 package("conflict")
-core(nil, hosted())
-dep("other")
+core("_", hosted())
+dep("other", "_")
 
 target("app", "executable"):match("main.chl")

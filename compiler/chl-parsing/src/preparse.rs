@@ -172,7 +172,7 @@ fn consume_token(data: &mut PreparseData, depth: &mut usize) -> CHLResult<()> {
             data.tokens.back();
             let import = parse_import(&mut data.tokens, &data.config.scope)?;
             for path in &import.paths {
-                if path.resolved == data.contents.module_symbols.namespace {
+                if path.resolved.as_ref() == Some(&data.contents.module_symbols.namespace) {
                     return parse_underline_error(
                         &CANNOT_IMPORT_CURRENT_MODULE,
                         (path.written.to_string(),),
@@ -180,9 +180,9 @@ fn consume_token(data: &mut PreparseData, depth: &mut usize) -> CHLResult<()> {
                     );
                 }
 
-                if let Some(alias) = &import.alias {
+                if let (Some(alias), Some(resolved)) = (&import.alias, &path.resolved) {
                     data.contents
-                        .add_namespace_alias(alias.clone(), path.resolved.clone());
+                        .add_namespace_alias(alias.clone(), resolved.clone());
                 }
             }
 

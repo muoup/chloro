@@ -6,6 +6,7 @@ use super::values::{boolean, define, describe, fail, string};
 use crate::config::schema::{DEBUG_PROFILE, ProfileSettings};
 use crate::{CompilerBackend, OptimizationLevel};
 
+#[derive(Clone)]
 struct ProfileHandle {
     state: Shared,
     package: usize,
@@ -79,7 +80,7 @@ impl UserData for ProfileHandle {
                 }
             };
             this.update(|settings| settings.backend = Some(backend));
-            Ok(())
+            Ok(this.clone())
         });
         methods.add_method("optimize", |lua, this, value: Value| {
             let level = match string(lua, &value, "optimization")?.as_str() {
@@ -92,29 +93,30 @@ impl UserData for ProfileHandle {
                 other => return Err(fail(lua, format!("unknown optimization level '{other}'"))),
             };
             this.update(|settings| settings.optimization = Some(level));
-            Ok(())
+            Ok(this.clone())
         });
         methods.add_method("no_assert", |lua, this, value: Value| {
             let enabled = flag(lua, &value, "no_assert")?;
             this.update(|settings| settings.no_assert = Some(enabled));
-            Ok(())
+            Ok(this.clone())
         });
         methods.add_method("no_analysis", |lua, this, value: Value| {
             let enabled = flag(lua, &value, "no_analysis")?;
             this.update(|settings| settings.no_analysis = Some(enabled));
-            Ok(())
+            Ok(this.clone())
         });
         methods.add_method("strict", |lua, this, (name, enabled): (Value, Value)| {
             let name = string(lua, &name, "strict flag")?;
             let enabled = flag(lua, &enabled, "strict")?;
             this.update(|settings| settings.strict_flags.set(&name, enabled))
-                .map_err(|message| fail(lua, message))
+                .map_err(|message| fail(lua, message))?;
+            Ok(this.clone())
         });
         methods.add_method("define", |lua, this, (name, value): (Value, Value)| {
             if let Some(definition) = define(lua, &name, &value)? {
                 this.update(|settings| settings.defines.push(definition));
             }
-            Ok(())
+            Ok(this.clone())
         });
     }
 }

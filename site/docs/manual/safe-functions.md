@@ -10,7 +10,6 @@ unsafe blocks.
 
 ```chl
 int fn() safe
-where
     post(ret): (ret == 1)
 {
     return 1;
@@ -76,7 +75,6 @@ assertions are checked from MIR before ordinary MIR-to-LMIR lowering continues.
 
 ```chl
 int fn() safe
-where
     post(ret): (ret == 1)
 {
     int x = 0;

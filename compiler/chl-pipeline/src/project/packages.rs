@@ -32,6 +32,7 @@ impl ProjectPackages {
             let exports = library_sources(project, index)?.into_iter().filter(|path| !is_c(path)).collect();
             let defines = profile.defines.iter().chain(&package.defines).cloned().collect();
             ids.push(packages.push(Package {
+                prefix: Some(CHLIdent::new(package.prefix.as_str())),
                 builtin: package.root.starts_with(&bundled),
                 intrinsic: index == project.intrinsic,
                 includes,
@@ -89,10 +90,10 @@ pub fn standalone(
     let project = load_project(Path::new(&chl_library_directory("std")), core)?;
     let profile = ProfileSettings { defines: defines.clone(), ..ProfileSettings::default() };
     let bundled = ProjectPackages::new(&project, &profile, &source_root)?;
-    let mounts = bundled.packages.get(bundled.id(0)).mounts.clone();
+    let std_id = bundled.id(0);
     let mut packages = bundled.packages;
     let root = packages.push(Package {
-        mounts,
+        mounts: vec![(CHLIdent::new("std"), std_id)],
         includes,
         defines,
         ..Package::new(None, source_root)

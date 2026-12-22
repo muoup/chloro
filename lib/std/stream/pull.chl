@@ -17,7 +17,7 @@ comptime type pull_step(type T) => enum union : @copy_traits(T) {
     value   :: T
 };
 
-comptime type range_state(type I) where pre: (@type.is_int(I))
+comptime type range_state(type I) pre: (@type.is_int(I))
     = struct {
         I value;
         I stop;

@@ -23,12 +23,12 @@ chloro doc [path] [-o <file>]
 
 ## Package configuration (`chl.lua`)
 
-Every package script must call `package("name")` once. Package names must be unique among the selected packages.
+Every package script must call `package("name"[, "prefix"])` once. Package names must be unique among the selected packages.
 
 ```lua title="chl.lua"
 package("my_project")
 source_root("src")
-stdlib("std")
+stdlib()
 
 dep("deps/mathlib", "math")
 include("deps/c_inc", "clib")
@@ -37,12 +37,12 @@ link("m", { "z", kind = "static" })
 object("prebuilt/helper.o")
 ```
 
-- `package(name)` — declares the unique package identifier.
+- `package(name[, prefix])` — declares the unique package identifier and optional local self-import prefix (defaults to `name`; `"_"` is rejected for both). Inside a package with `package("foo", "bar")`, its own modules are imported as `bar::...` (not `foo::...`).
 - `source_root(path)` — sets the module root relative to `chl.lua` (defaults to the directory containing `chl.lua`).
-- `dep(path[, prefix[, replacement]])` declares a library dependency. A prefix mounts its exported modules under `prefix::` in this package. Omit the prefix or pass `nil` to depend on the library without mounting it.
+- `dep(path[, prefix[, replacement]])` declares a library dependency. Omit `prefix` or pass `nil` to mount under the declared dependency's prefix (its `package` alias or `name`). Pass `"_"` to depend on the library without mounting an import prefix. Pass any other identifier to mount under `prefix::`. Self-dependencies (including `dep(".", ...)`) are errors; use `package(name, prefix)` to configure a package's own prefix.
 - `builtin(name)` returns the path of a library bundled with the compiler.
-- `stdlib(prefix)` is shorthand for `dep(builtin("std"), prefix)`.
-- `core(prefix, replacement)` is shorthand for `dep(hosted(), prefix, replacement)`. Both arguments are optional.
+- `stdlib([prefix])` is shorthand for `dep(builtin("std"), prefix)`. Calling `stdlib()` mounts the standard library as `std::`.
+- `core([prefix[, replacement]])` is shorthand for `dep(hosted(), prefix, replacement)`. Both arguments are optional; calling `core()` mounts the core as `core::`, and `core("_", bare())` selects `bare` without mounting it.
 - `include(source[, alias])` — exposes a C header directory or glob pattern (`*`, `?`, `[`) to `#include`. With `alias`, headers are included as `<alias/...>`.
 - `define(name[, value])` — defines a package-wide preprocessor macro (`nil` or `true` defines `1`; `false` omits it; strings and numbers are formatted directly).
 - `link(...)` — adds linker libraries. Entries may be library name strings (default `kind = "system"`) or tables `{ "name", kind = "system" | "static" | "dynamic" }`, or nested lists thereof.
@@ -58,16 +58,16 @@ local debug = debug_profile()
 debug:backend("cranelift")
 
 local release = profile("release")
-release:backend("llvm")
-release:optimize("O2")
-release:define("NDEBUG", 1)
+    :backend("llvm")
+    :optimize("O2")
+    :define("NDEBUG", 1)
 
 local fast = profile("fast", release)
-fast:no_assert(true)
-fast:no_analysis(true)
+    :no_assert(true)
+    :no_analysis(true)
 ```
 
-Profile methods:
+Profile methods return the handle and can be chained:
 
 - `:backend("cranelift" | "llvm")` — selects the code generator.
 - `:optimize("O0" | "O1" | "O2" | "O3" | "Osize" | "Ofast")` — sets the optimization level.
@@ -99,14 +99,14 @@ Create targets with `target(name, kind)` where `kind` is `"executable"` or `"ffi
 
 ```lua
 local app = target("app", "executable")
-app:match("main.chl", "c_src/*.c")
-app:exclude("c_src/legacy.c")
+    :match("main.chl", "c_src/*.c")
+    :exclude("c_src/legacy.c")
 
 local api = target("api", "ffi-lib")
-api:headers("api.chl")
+    :headers("api.chl")
 ```
 
-Target methods:
+Target methods return the handle and can be chained:
 
 - `:match(...)` / `:exclude(...)` — adds or excludes root source files or glob patterns. Chloro modules imported by matched files are compiled automatically.
 - `:headers(...)` (`ffi-lib` only) — selects `.chl` files whose public `extern "C"` declarations are emitted into generated `.h` headers alongside `<target>.o`.
@@ -119,36 +119,36 @@ A package exposes importable Chloro modules to dependents via `library()`:
 
 ```lua
 package("mathlib")
-stdlib("std")
+stdlib()
 
-local lib = library()
-lib:match("*.chl")
-lib:exclude("internal/*.chl")
+library()
+    :match("*.chl")
+    :exclude("internal/*.chl")
 ```
 
-Dependents reference the package via `dep("path/to/mathlib", "math")` and import matched modules as `import math::module_name;`.
+Library methods return the handle and can be chained. Dependents reference the package via `dep("path/to/mathlib", "math")` (or `dep("path/to/mathlib")` to mount under `mathlib::`) and import matched modules as `import math::module_name;`.
 
 ## Dependency substitutions
 
-A replacement applies to every dependency on the same package in the build graph. Paths are relative to the declaring script and identify packages by the canonical path of their `chl.lua`. The replacement supplies its own name, exports, dependencies and link inputs. Each consumer keeps its local import prefix.
+A replacement applies to every dependency on the same package in the build graph. Paths are relative to the declaring script and identify packages by the canonical path of their `chl.lua`. The replacement supplies its own name, exports, dependencies and link inputs. Each consumer keeps its local import prefix (when `prefix` is omitted or `nil`, the default comes from the **declared** dependency, not the replacement).
 
 ```lua
 dep("vendor/graphics", "gfx", "platform/graphics")
 ```
 
-Substitutions can chain. Repeating the same substitution is allowed. Conflicting replacements and substitution cycles are errors. Ordinary package dependencies can be cyclic. A library can use `dep(".", "self")` to mount its own modules under `self::`.
+Substitutions can chain. Repeating the same substitution is allowed. Conflicting replacements, substitution cycles, and self-dependencies (directly or after substitution) are errors. Ordinary package dependencies can be cyclic.
 
 ## Selecting a core
 
-Portable libraries usually only need `stdlib("std")`. The standard library and the compiler's assertion runtime both depend on the selected core. The default hosted core uses libc. The bundled bare core traps on panic and requires an explicit allocator for allocating containers.
+Portable libraries usually only need `stdlib()`. The standard library and the compiler's assertion runtime both depend on the selected core. The default hosted core uses libc. The bundled bare core traps on panic and requires an explicit allocator for allocating containers.
 
 ```lua
 package("kernel")
-stdlib("std")
-core(nil, bare())
+stdlib()
+core("_", bare())
 ```
 
-Use `core("sys", "./platform")` to select a custom library and import its exported modules under `sys::`. Use `core("sys")` to mount whichever core the graph selects. Calling `core()` declares an unmounted dependency. An explicit `core(nil, hosted())` requires the hosted implementation. The CLI option `--core=hosted` or `--core=bare` overrides project selections for that invocation.
+Use `core("sys", "./platform")` to select a custom library and import its exported modules under `sys::`. Use `core("sys")` to mount whichever core the graph selects, or `core()` to mount it under `core::`. Calling `core("_")` declares an unmounted dependency. An explicit `core("_", hosted())` requires the hosted implementation. The CLI option `--core=hosted` or `--core=bare` overrides project selections for that invocation.
 
 ## Freestanding compilation
 

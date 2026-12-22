@@ -124,10 +124,6 @@ pub(crate) fn parse_function_contract(
         postcondition: None,
     };
 
-    if !try_next!(data.tokens, keyword!(Where)) {
-        return Ok(contract);
-    }
-
     while let Ok(next) = peek_next_kind!(data.tokens) {
         match next {
             keyword!(Precondition) => {
@@ -176,8 +172,33 @@ pub(crate) fn parse_function_contract(
             _ => break,
         }
 
-        if !try_next!(data.tokens, operator!(Comma)) {
-            break;
+        match data.tokens.peek().map(|token| &token.kind) {
+            Some(operator!(Comma)) => {
+                match data.tokens.slice.get(data.tokens.index + 1).map(|token| &token.kind) {
+                    Some(keyword!(Precondition) | keyword!(Postcondition)) => {
+                        data.tokens.next();
+                    }
+                    Some(
+                        punctuator!(OpenBrace)
+                        | punctuator!(ThickArrow)
+                        | punctuator!(Semicolon)
+                        | operator!(Arrow)
+                        | TokenKind::Assignment(None),
+                    ) => {
+                        data.tokens.next();
+                        break;
+                    }
+                    _ => break,
+                }
+            }
+            Some(keyword!(Precondition) | keyword!(Postcondition)) => {
+                return parse_point_error(
+                    &data.tokens,
+                    &EXPECTED_SYNTAX,
+                    ("','".into(), Some("between contract clauses".into())),
+                );
+            }
+            _ => break,
         }
     }
 

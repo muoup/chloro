@@ -1,6 +1,6 @@
 import sys::panic;
 
-void require_positive(int x) where pre: (x > 0) {}
+void require_positive(int x) pre: (x > 0) {}
 
 int main() {
     volatile int n = 0;

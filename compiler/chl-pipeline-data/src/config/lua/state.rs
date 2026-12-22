@@ -23,6 +23,7 @@ pub(super) struct State {
 pub(super) struct PackageDraft {
     pub script: PathBuf,
     pub name: Option<String>,
+    pub prefix: Option<String>,
     pub source_root: Option<PathBuf>,
     pub deps: Vec<Dependency>,
     pub library: Option<LibraryConfig>,
@@ -34,9 +35,16 @@ pub(super) struct PackageDraft {
     pub profiles: Vec<ProfileDraft>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum DepPrefix {
+    Default,
+    Unmounted,
+    Explicit(String),
+}
+
 pub(super) struct Dependency {
     pub package: usize,
-    pub prefix: Option<String>,
+    pub prefix: DepPrefix,
     pub replacement: Option<usize>,
 }
 
@@ -68,6 +76,7 @@ impl PackageDraft {
         Self {
             script,
             name: None,
+            prefix: None,
             source_root: None,
             deps: Vec::new(),
             library: None,

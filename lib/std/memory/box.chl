@@ -9,7 +9,7 @@ comptime auto box::default_allocator(type T) -> @type(box::allocator_type(T))
     => std::default_allocator(@builtin.align_of(T));
 
 comptime type box(type T, std::allocator(@builtin.align_of(T)) A = box::default_allocator(T))
-    where pre: (!@type.is_reference(T))
+    pre: (!@type.is_reference(T))
     = @strong struct : @nodrop { void* data; };
 
 box(T, .A = A) box::new(
@@ -17,8 +17,7 @@ box(T, .A = A) box::new(
     comptime box::allocator_type(T) A = box::default_allocator(T), 
     T value
 )
-    where 
-        pre: (!@type.is_unsafe_move(T)),
+    pre: (!@type.is_unsafe_move(T)),
 {
     auto block = std::allocate(A, sizeof(T));
     std::memcpy((u8*) block.data, (u8*) &value, sizeof(T));
@@ -47,7 +46,7 @@ void box::drop_with(box(_: T, .A = _: A) this, fn* drop(T) -> void) {
 }
 
 void box::drop(box(_: T, .A = _: A) this)
-where pre: (!@type.is_nodrop(T))
+    pre: (!@type.is_nodrop(T))
 {
     release(T, A, this.data);
     @ownership.leak(this);

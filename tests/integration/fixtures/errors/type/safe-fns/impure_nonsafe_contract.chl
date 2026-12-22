@@ -2,6 +2,6 @@ int helper() {
     return 1;
 }
 
-int bad() where pre: (helper() == 1) {
+int bad() pre: (helper() == 1) {
     return 1;
 }

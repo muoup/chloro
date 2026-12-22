@@ -1,0 +1,6 @@
+/* CHL-ERROR: cannot be used in another compilation unit */
+import ns_err::_static_quote as dep;
+
+int main() {
+    return dep::read_hidden();
+}

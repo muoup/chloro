@@ -52,7 +52,7 @@ auto thread::spawn_with(
     comptime fn callback(+^call_arg) -> +^return_arg,
     call_arg arg,
 ) -> std::opt(thread(call_arg, return_arg, .A = A))
-    where pre: (!@type.is_unsafe_move(return_arg) && !@type.is_unsafe_move(call_arg))
+    pre: (!@type.is_unsafe_move(return_arg) && !@type.is_unsafe_move(call_arg))
 {
     void* leaked = std::allocate(A, sizeof(arg)) |> std::allocation::leak();
     std::move_into((call_arg*) leaked, move arg);

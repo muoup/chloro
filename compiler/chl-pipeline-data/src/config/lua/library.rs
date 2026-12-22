@@ -5,6 +5,7 @@ use super::state::Shared;
 use super::values::{fail, string};
 use crate::config::schema::LibraryConfig;
 
+#[derive(Clone)]
 struct LibraryHandle {
     state: Shared,
     package: usize,
@@ -42,10 +43,12 @@ impl LibraryHandle {
 impl UserData for LibraryHandle {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method("match", |lua, this, values: Variadic<Value>| {
-            this.update(lua, values, "match pattern", |library, patterns| library.matches.extend(patterns))
+            this.update(lua, values, "match pattern", |library, patterns| library.matches.extend(patterns))?;
+            Ok(this.clone())
         });
         methods.add_method("exclude", |lua, this, values: Variadic<Value>| {
-            this.update(lua, values, "exclude pattern", |library, patterns| library.excludes.extend(patterns))
+            this.update(lua, values, "exclude pattern", |library, patterns| library.excludes.extend(patterns))?;
+            Ok(this.clone())
         });
     }
 }

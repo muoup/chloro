@@ -104,13 +104,16 @@ string(.A = A) str::substring(
 }
 
 bool str::equals(const str ref* this, const str ref* other) {
+    u8 *bp1 = (u8*) this;
+    u8 *bp2 = (u8*) other;
+
     while (true) {
-        u8 b1 = *(u8*) this; u8 b2 = *(u8*) other;
+        u8 b1 = *bp1; u8 b2 = *bp2;
 
         if (!b1 || !b2) return b1 == b2;
         if (b1 != b2) return false;
 
-        b1++; b2++;
+        bp1++; bp2++;
     }
 }
     

@@ -19,6 +19,7 @@ pub struct ProjectConfig {
 #[derive(Debug, Clone)]
 pub struct PackageConfig {
     pub name: String,
+    pub prefix: String,
     pub root: PathBuf,
     pub source_root: PathBuf,
     pub mounts: Vec<Mount>,

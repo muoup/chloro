@@ -3,7 +3,6 @@ int helper() {
 }
 
 int bad() safe
-where
     post(ret): (helper() == ret)
 {
     return 1;

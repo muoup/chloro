@@ -1,6 +1,0 @@
-/* CHL-ERROR: unknown symbol */
-import _include::_public_static_include as ffi;
-
-int main() {
-    return ffi::header_static_helper(1);
-}
