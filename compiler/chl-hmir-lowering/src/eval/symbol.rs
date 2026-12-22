@@ -72,7 +72,7 @@ pub(crate) fn complete(env: &mut HMIREnvironment, def: HMIRDefID, ty: HMIRTypeID
         .layout
         .completing
         .remove(&base)
-        .map(|entry| entry.recorded);
+        .and_then(|entry| entry.recorded_alignment);
     result?;
     if cfg!(debug_assertions) && let Some(recorded) = recorded {
         let span = env.resolve_type_id(ty).decl_span().clone();

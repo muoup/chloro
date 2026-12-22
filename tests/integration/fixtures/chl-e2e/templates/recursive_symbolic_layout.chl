@@ -1,4 +1,4 @@
-/* CHL-STDOUT: layout node 8 | list 8 | tree_align 8 | tree_val 42 | arr_align 8 16 | offset 8 16 */
+/* CHL-STDOUT: layout node 8 | list 8 | tree_align 8 | tree_val 42 | arr_align 8 16 */
 
 #include <stdio.h>
 #include <stddef.h>
@@ -25,15 +25,6 @@ struct align_arr {
     long x;
 };
 
-comptime type tagged_meta(usize n) = @strong struct {
-    usize* ptr;
-};
-
-struct with_offset {
-    tagged_meta(offsetof(with_offset, tail)) meta;
-    long tail;
-};
-
 static void drop_tree_item(generic_tree(int) item) {
     @ownership.leak(item);
 }
@@ -44,13 +35,12 @@ static void test_recursive_symbolic_layout() {
     @unpack(move root) { children: c, value: v };
     move c |> std::vector::drop_with(drop_tree_item);
 
-    printf("layout node %zu | list %zu | tree_align %zu | tree_val %d | arr_align %zu %zu | offset %zu %zu\n",
+    printf("layout node %zu | list %zu | tree_align %zu | tree_val %d | arr_align %zu %zu\n",
         @builtin.align_of(tree_vec_node),
         @builtin.align_of(boxed_list),
         @builtin.align_of(generic_tree(int)),
         v,
-        @builtin.align_of(align_arr), sizeof(align_arr),
-        offsetof(with_offset, tail), sizeof(with_offset));
+        @builtin.align_of(align_arr), sizeof(align_arr));
 }
 
 int main() {

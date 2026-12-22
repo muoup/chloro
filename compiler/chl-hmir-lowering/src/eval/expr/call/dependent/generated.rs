@@ -111,9 +111,11 @@ pub(crate) fn evaluate(
                 if let Some(entry) = completed {
                     owned_nominals = entry.owned_nominals;
 
-                    if cfg!(debug_assertions) {
+                    if cfg!(debug_assertions)
+                        && let Some(recorded) = entry.recorded_alignment
+                    {
                         let defined = value::as_type(&value).expect("a type generator yields a type");
-                        types::verify_symbolic_layout(context.env_mut(), defined, entry.recorded, span)?;
+                        types::verify_symbolic_layout(context.env_mut(), defined, recorded, span)?;
                     }
                 }
                 (value, transparent)

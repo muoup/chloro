@@ -11,7 +11,7 @@ pub(crate) mod symbols;
 pub(crate) mod types;
 
 pub(crate) use generated::GeneratorCache;
-pub(crate) use layout::{CompletingAggregate, CompletingSource, LayoutCache, RecordedLayout};
+pub(crate) use layout::{CompletingAggregate, CompletingSource, LayoutCache};
 pub(crate) use symbols::{SymbolCache, SymbolState};
 pub(crate) use types::TypeStore;
 

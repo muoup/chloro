@@ -1,5 +1,4 @@
 use chl_hmir::{HMIRDefID, ty::HMIRTypeID};
-use chl_mir::MIRTypeLayout;
 use rustc_hash::FxHashMap;
 
 use crate::value::HMIRValue;
@@ -13,16 +12,10 @@ pub(crate) enum CompletingSource {
     },
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct RecordedLayout {
-    pub full: Option<MIRTypeLayout>,
-    pub alignment: Option<usize>,
-}
-
 #[derive(Debug, Clone)]
 pub(crate) struct CompletingAggregate {
     pub source: CompletingSource,
-    pub recorded: RecordedLayout,
+    pub recorded_alignment: Option<usize>,
     pub resolving: bool,
     pub owned_nominals: Vec<HMIRTypeID>,
 }
@@ -31,7 +24,7 @@ impl CompletingAggregate {
     pub fn new(source: CompletingSource) -> Self {
         Self {
             source,
-            recorded: RecordedLayout::default(),
+            recorded_alignment: None,
             resolving: false,
             owned_nominals: Vec::new(),
         }
