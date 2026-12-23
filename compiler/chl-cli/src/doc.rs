@@ -58,7 +58,7 @@ pub(crate) fn document(args: DocArgs) -> CHLResult<()> {
 
     let failures = Pipeline::new(&context, CompilationStep::HMIR)
         .policy(FailurePolicy::Continue)
-        .run(units.iter().cloned(), |_| {})
+        .run(units.iter().cloned(), |_, _| {})
         .err()
         .unwrap_or_default();
     if !failures.is_empty() {

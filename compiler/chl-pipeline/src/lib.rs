@@ -71,7 +71,9 @@ pub(crate) fn run_pipeline(
     reporter: &mut ProgressReporter,
 ) -> CHLResult<()> {
     pipeline
-        .run(units.iter().cloned(), |job| reporter.start_job(job))
+        .run(units.iter().cloned(), |unit, step| {
+            reporter.start_step(unit, step);
+        })
         .map_err(earliest_failure)
 }
 
@@ -96,7 +98,7 @@ pub(crate) fn reachable_units(
 fn earliest_failure(failures: Vec<PipelineFailure>) -> CHLError {
     failures
         .into_iter()
-        .min_by_key(|failure| failure.job.step)
+        .min_by_key(|failure| failure.step)
         .expect("a failed pipeline run reports at least one failure")
         .error
 }

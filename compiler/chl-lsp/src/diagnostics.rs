@@ -19,7 +19,7 @@ pub fn from_failures(
         let span = error.source_span();
         let file: &Path = match &span {
             Some(span) => &span.file,
-            None => failure.job.unit.module().as_path(),
+            None => failure.unit.module().as_path(),
         };
         let Ok(uri) = Url::from_file_path(file) else {
             continue;

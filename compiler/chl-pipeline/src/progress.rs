@@ -1,4 +1,4 @@
-use chl_pipeline_data::jobs::{CompilationJob, CompilationStep};
+use chl_pipeline_data::{CompilationUnit, jobs::CompilationStep};
 use std::io::IsTerminal;
 use std::time::Instant;
 
@@ -40,19 +40,17 @@ impl ProgressReporter {
         }
     }
 
-    pub fn start_job(&mut self, job: &CompilationJob) {
-        let step_name = match job.step {
+    pub fn start_step(&mut self, unit: &CompilationUnit, step: CompilationStep) {
+        let step_name = match step {
             CompilationStep::PreParse => "Lexing",
-            CompilationStep::Parse => "Parsing",
-            CompilationStep::HMIR => "Typechecking",
-            CompilationStep::MIR => "Generating MIR",
-            CompilationStep::LMIR => "Lowering",
+            CompilationStep::HMIR => "Parsing",
+            CompilationStep::MIR => "Elaborating",
             CompilationStep::Codegen => {
                 self.modules_compiled += 1;
                 "Compiling"
             }
         };
-        self.status(&format!("{step_name} {}", job.unit));
+        self.status(&format!("{step_name} {unit}"));
     }
 
     pub fn link_status(&mut self, message: &str) {

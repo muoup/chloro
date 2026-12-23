@@ -1,8 +1,9 @@
-use crate::scheduler::scheduling_loop;
+use crate::scheduler::run_waves;
 use chl_log::error::CHLError;
-use chl_pipeline_data::jobs::{CompilationJob, CompilationStep, JobQueue};
+use chl_pipeline_data::jobs::CompilationStep;
 use chl_pipeline_data::{CompilationUnit, GlobalCompilationContext};
 use chl_util::format::with_dump_directory;
+use rustc_hash::FxHashSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailurePolicy {
@@ -11,13 +12,14 @@ pub enum FailurePolicy {
 }
 
 pub struct PipelineFailure {
-    pub job: CompilationJob,
+    pub unit: CompilationUnit,
+    pub step: CompilationStep,
     pub error: CHLError,
 }
 
 pub struct Pipeline<'a> {
     context: &'a GlobalCompilationContext,
-    queue: JobQueue,
+    completed: FxHashSet<CompilationUnit>,
     until: CompilationStep,
     policy: FailurePolicy,
 }
@@ -26,7 +28,7 @@ impl<'a> Pipeline<'a> {
     pub fn new(context: &'a GlobalCompilationContext, until: CompilationStep) -> Self {
         Self {
             context,
-            queue: JobQueue::new(),
+            completed: FxHashSet::default(),
             until,
             policy: FailurePolicy::Halt,
         }
@@ -40,15 +42,18 @@ impl<'a> Pipeline<'a> {
     pub fn run(
         &mut self,
         roots: impl IntoIterator<Item = CompilationUnit>,
-        on_start: impl FnMut(&CompilationJob),
+        on_start: impl FnMut(&CompilationUnit, CompilationStep),
     ) -> Result<(), Vec<PipelineFailure>> {
         let config = &self.context.config;
-        for unit in roots {
-            self.queue.push_new_job(CompilationJob::new(vec![], CompilationStep::PreParse, unit));
-        }
-
         with_dump_directory(config.internal_directory.clone(), config.dump, || {
-            scheduling_loop(self.context, &mut self.queue, self.until, self.policy, on_start)
+            run_waves(
+                self.context,
+                &mut self.completed,
+                roots,
+                self.until,
+                self.policy,
+                on_start,
+            )
         })
     }
 }

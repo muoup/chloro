@@ -1,17 +1,11 @@
 use crate::CompilationUnit;
 use crate::hmir::HMIRUnitRegistry;
-use chl_hir::ast::HIR;
-use chl_lmir::LMIRUnit;
-use chl_mir::MIRUnit;
 use chl_namespace::module::NamespacePath;
 use chl_preparse_data::PreparseContents;
 use chl_preparse_data::registry::GlobalPreparseRegistry;
 use chl_tokens::token::Token;
 use rustc_hash::FxHashMap;
-use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
-
-// TODO: For large codebases, this should eventually should support unloading infrequently used data
-// to save memory, but for now, this is not a priority.
+use std::sync::{Arc, RwLock, RwLockReadGuard};
 
 #[derive(Debug)]
 pub struct ModuleData {
@@ -20,13 +14,7 @@ pub struct ModuleData {
     pub preparse_registry: GlobalPreparseRegistry,
     pub lex_tokens: ModuleMap<Box<[Token]>>,
     pub preparse_base: ModuleMap<PreparseContents>,
-
-    pub hir: ModuleMap<HIR>,
-    pub base_mappings: ModuleMap<NamespacePath>,
-
     pub hmir: HMIRUnitRegistry,
-    pub mir: HandoffMap<MIRUnit>,
-    pub lmir: ModuleMap<LMIRUnit>,
 }
 
 impl Default for ModuleData {
@@ -43,12 +31,7 @@ impl ModuleData {
             preparse_registry: GlobalPreparseRegistry::default(),
             lex_tokens: ModuleMap::new(".chl-tokens"),
             preparse_base: ModuleMap::new(".chl-preparse"),
-            base_mappings: ModuleMap::new(".chl-structure-data"),
-
-            hir: ModuleMap::new(".chl-hir"),
             hmir: HMIRUnitRegistry::new(),
-            mir: HandoffMap::new(),
-            lmir: ModuleMap::new(".chl-lmir"),
         }
     }
 
@@ -82,38 +65,6 @@ impl<Data> ModuleMap<Data> {
         }
     }
 
-    pub fn take(&self, key: &NamespacePath) -> Data {
-        let mut lock = self
-            .loaded_data
-            .write()
-            .expect("Failed to acquire write lock on loaded data");
-
-        let removed = lock.remove(key).expect("Data not found in the module map");
-
-        Arc::try_unwrap(removed)
-            .ok()
-            .expect("Failed to unwrap Arc, data is still shared")
-    }
-
-    pub fn take_lock(
-        &self,
-        key: &NamespacePath,
-    ) -> (
-        RwLockWriteGuard<'_, FxHashMap<NamespacePath, Arc<Data>>>,
-        Data,
-    ) {
-        let mut lock = self.lock_mut();
-
-        let data = lock.remove(key).expect("Data not found in the module map");
-
-        // wait until data has only one reference
-        while Arc::strong_count(&data) > 1 {
-            std::thread::yield_now();
-        }
-
-        (lock, Arc::try_unwrap(data).ok().unwrap())
-    }
-
     pub fn get(&self, key: &NamespacePath) -> Arc<Data> {
         let lock = self
             .loaded_data
@@ -132,13 +83,6 @@ impl<Data> ModuleMap<Data> {
             .clone()
     }
 
-    pub fn get_cloned(&self, key: &NamespacePath) -> Data
-    where
-        Data: Clone,
-    {
-        self.get(key).as_ref().clone()
-    }
-
     pub fn insert(&self, key: impl Into<NamespacePath>, data: Data) {
         let mut lock = self
             .loaded_data
@@ -148,69 +92,9 @@ impl<Data> ModuleMap<Data> {
         lock.insert(key.into(), Arc::from(data));
     }
 
-    pub fn take_all(&self) -> Vec<Data> {
-        let mut lock = self
-            .loaded_data
-            .write()
-            .expect("Failed to acquire write lock on loaded data");
-
-        lock.drain()
-            .map(|(_, arc)| Arc::try_unwrap(arc).ok().expect("Failed to unwrap Arc"))
-            .collect()
-    }
-
     pub fn lock(&self) -> RwLockReadGuard<'_, FxHashMap<NamespacePath, Arc<Data>>> {
         self.loaded_data
             .read()
             .expect("Failed to acquire read lock on loaded data")
-    }
-
-    pub fn lock_mut(&self) -> RwLockWriteGuard<'_, FxHashMap<NamespacePath, Arc<Data>>> {
-        self.loaded_data
-            .write()
-            .expect("Failed to acquire write lock on loaded data")
-    }
-}
-
-// Per-unit data that only the next step of its own unit reads, so it is moved between threads
-// rather than shared
-#[derive(Debug)]
-pub struct HandoffMap<Data> {
-    data: Mutex<FxHashMap<NamespacePath, Data>>,
-}
-
-impl<Data> Default for HandoffMap<Data> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<Data> HandoffMap<Data> {
-    pub fn new() -> Self {
-        HandoffMap {
-            data: Mutex::new(FxHashMap::default()),
-        }
-    }
-
-    pub fn insert(&self, key: impl Into<NamespacePath>, data: Data) {
-        self.data
-            .lock()
-            .expect("Failed to acquire lock on handoff data")
-            .insert(key.into(), data);
-    }
-
-    pub fn take(&self, key: &NamespacePath) -> Data {
-        self.data
-            .lock()
-            .expect("Failed to acquire lock on handoff data")
-            .remove(key)
-            .expect("Data not found in the handoff map")
-    }
-
-    pub fn remove(&self, key: &NamespacePath) -> Option<Data> {
-        self.data
-            .lock()
-            .expect("Failed to acquire lock on handoff data")
-            .remove(key)
     }
 }

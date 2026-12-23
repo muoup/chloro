@@ -385,13 +385,10 @@ name = "chl-pipeline-data"
 version = "0.0.0"
 dependencies = [
  "chl-compile-config",
- "chl-hir",
  "chl-hmir",
  "chl-lexer",
- "chl-lmir",
  "chl-log",
  "chl-lsp-data",
- "chl-mir",
  "chl-namespace",
  "chl-preparse-data",
  "chl-tokens",
