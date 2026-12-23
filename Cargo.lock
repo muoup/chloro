@@ -251,6 +251,7 @@ name = "chl-lmir"
 version = "0.0.0"
 dependencies = [
  "chl-compile-config",
+ "chl-mir",
  "chl-namespace",
  "chl-util",
 ]

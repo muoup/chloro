@@ -1,5 +1,7 @@
-use chl_lmir::types::{LMIRIntegerType, LMIRType, TypeSize};
-use chl_lmir::{LMIRInstructionKind, LMIRPtrBinOp, LMIRRegister, LMIRValue};
+use chl_lmir::types::{LMIRIntegerType, LMIRType};
+use chl_lmir::{
+    LMIRInstructionKind, LMIRPtrIntrinsic, LMIRRegister, LMIRValue, StridedPtrOp,
+};
 use chl_mir::ty::layout::calculate_type_layout;
 use chl_mir::{MIRRegister, MIRTypeID};
 
@@ -41,13 +43,12 @@ pub(crate) fn offset(
     }
     temp(
         context,
-        LMIRInstructionKind::PointerBinOp {
-            op: LMIRPtrBinOp::ADD,
-            ptr_type: context.pointer(),
-            type_size: TypeSize::from(1),
-            left: base,
-            right: context.integer(offset.into(), LMIRIntegerType::I64),
-        },
+        LMIRInstructionKind::Pointer(LMIRPtrIntrinsic::Strided {
+            op: StridedPtrOp::PTR_ADD,
+            lhs: base,
+            rhs: context.integer(offset.into(), LMIRIntegerType::I64),
+            stride: 1,
+        }),
         context.pointer(),
     )
 }

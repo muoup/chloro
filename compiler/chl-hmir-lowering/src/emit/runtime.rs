@@ -9,8 +9,8 @@ use chl_hmir::{
 };
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_mir::{
-    MIRFunctionID, MIRIntType, MIRInternalIntrinsic, MIRPlaceDecl, MIRPtrIntrinsic,
-    MIRRegisterDecl, MIRTarget, MIRValue,
+    MIRFunctionID, MIRIntType, MIRInternalIntrinsic, MIRIntrinsic, MIRPlaceDecl, MIRPtrIntrinsic,
+    MIRRegisterDecl, MIRTarget, MIRValue, StridedPtrOp,
     expr::instruction::MIRInvalidationKind,
     immediate::{MIRAddressable, MIRImmediate},
 };
@@ -165,10 +165,14 @@ pub(super) fn local(
         value: i128::from(reference.offset()),
     });
     let (out, address) = output(context, value.ty(), span)?;
-    let intrinsic = MIRPtrIntrinsic::Add {
+    let intrinsic = MIRIntrinsic::Pointer {
         out,
-        ptr: base,
-        offset,
+        op: MIRPtrIntrinsic::Strided {
+            op: StridedPtrOp::PTR_ADD,
+            lhs: base,
+            rhs: offset,
+            stride: 1,
+        },
     };
     context
         .runtime_mut()

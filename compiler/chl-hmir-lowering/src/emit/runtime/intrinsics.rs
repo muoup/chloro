@@ -1,8 +1,9 @@
 use chl_hmir::ty::{HMIRTypeID, context::HMIRTypeContext};
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_mir::{
-    MIRAggregateIntrinsic, MIRFloatIntrinsic, MIRFloatType, MIRIntIntrinsic, MIRIntType,
-    MIRInternalIntrinsic, MIRIntrinsic, MIRPtrIntrinsic, MIRTarget, MIRVAIntrinsic, MIRValue,
+    FloatBinOp, FloatUnOp, IntBinOp, IntUnOp, MIRAggregateIntrinsic, MIRFloatIntrinsic,
+    MIRIntIntrinsic, MIRInternalIntrinsic, MIRIntrinsic, MIRPtrIntrinsic, MIRTarget,
+    MIRVAIntrinsic, MIRValue, PtrCmpOp, StridedPtrOp,
 };
 use chl_tokens::TokenRange;
 
@@ -15,21 +16,12 @@ use crate::{
         runtime::{self, storage},
     },
     env::function::{LocalLoweringContext, memory::layout},
-    eval::types,
     log::hmir_error,
-    lower::types::{lower_type, mir_float, mir_int},
+    lower::types::lower_type,
     value::{HMIRValue, immediate::HMIRImmValue},
 };
 
 type Operands = (MIRTarget, MIRValue, MIRValue);
-
-fn int_type(context: &LocalLoweringContext, ty: HMIRTypeID) -> MIRIntType {
-    mir_int(types::int_type(context.env(), ty).width())
-}
-
-fn float_type(context: &LocalLoweringContext, ty: HMIRTypeID) -> MIRFloatType {
-    mir_float(types::float_type(context.env(), ty).width())
-}
 
 // An aggregate operand is its storage, so one held behind a reference is read where it is used
 fn aggregate_operand(
@@ -92,67 +84,93 @@ pub fn int(
     let (instruction, output) = match intrinsic {
         IntOp::Binary { op, lhs, rhs } => {
             let ((out, lhs, rhs), output) = binary(context, lhs, rhs, result, span)?;
-            let instruction = match op {
-            IntBinaryOp::Add => MIRIntIntrinsic::Add { out, lhs, rhs },
-            IntBinaryOp::Sub => MIRIntIntrinsic::Sub { out, lhs, rhs },
-            IntBinaryOp::UMul => MIRIntIntrinsic::UMul { out, lhs, rhs },
-            IntBinaryOp::SMul => MIRIntIntrinsic::SMul { out, lhs, rhs },
-            IntBinaryOp::UDiv => MIRIntIntrinsic::UDiv { out, lhs, rhs },
-            IntBinaryOp::SDiv => MIRIntIntrinsic::SDiv { out, lhs, rhs },
-            IntBinaryOp::UMod => MIRIntIntrinsic::UMod { out, lhs, rhs },
-            IntBinaryOp::SMod => MIRIntIntrinsic::SMod { out, lhs, rhs },
-            IntBinaryOp::Eq => MIRIntIntrinsic::Eq { out, lhs, rhs },
-            IntBinaryOp::Neq => MIRIntIntrinsic::Neq { out, lhs, rhs },
-            IntBinaryOp::ULt => MIRIntIntrinsic::ULt { out, lhs, rhs },
-            IntBinaryOp::SLt => MIRIntIntrinsic::SLt { out, lhs, rhs },
-            IntBinaryOp::ULe => MIRIntIntrinsic::ULe { out, lhs, rhs },
-            IntBinaryOp::SLe => MIRIntIntrinsic::SLe { out, lhs, rhs },
-            IntBinaryOp::UGt => MIRIntIntrinsic::UGt { out, lhs, rhs },
-            IntBinaryOp::SGt => MIRIntIntrinsic::SGt { out, lhs, rhs },
-            IntBinaryOp::UGe => MIRIntIntrinsic::UGe { out, lhs, rhs },
-            IntBinaryOp::SGe => MIRIntIntrinsic::SGe { out, lhs, rhs },
-            IntBinaryOp::BAnd => MIRIntIntrinsic::BAnd { out, lhs, rhs },
-            IntBinaryOp::BOr => MIRIntIntrinsic::BOr { out, lhs, rhs },
-            IntBinaryOp::BXor => MIRIntIntrinsic::BXor { out, lhs, rhs },
-            IntBinaryOp::LShift => MIRIntIntrinsic::LShift { out, lhs, rhs },
-            IntBinaryOp::ARShift => MIRIntIntrinsic::ARShift { out, lhs, rhs },
-            IntBinaryOp::LRShift => MIRIntIntrinsic::LRShift { out, lhs, rhs },
+            let op = match op {
+                IntBinaryOp::Add => IntBinOp::INT_ADD,
+                IntBinaryOp::Sub => IntBinOp::INT_SUB,
+                IntBinaryOp::UMul => IntBinOp::INT_UMUL,
+                IntBinaryOp::SMul => IntBinOp::INT_SMUL,
+                IntBinaryOp::UDiv => IntBinOp::INT_UDIV,
+                IntBinaryOp::SDiv => IntBinOp::INT_SDIV,
+                IntBinaryOp::UMod => IntBinOp::INT_UMOD,
+                IntBinaryOp::SMod => IntBinOp::INT_SMOD,
+                IntBinaryOp::Eq => IntBinOp::INT_EQ,
+                IntBinaryOp::Neq => IntBinOp::INT_NEQ,
+                IntBinaryOp::ULt => IntBinOp::INT_ULT,
+                IntBinaryOp::SLt => IntBinOp::INT_SLT,
+                IntBinaryOp::ULe => IntBinOp::INT_ULE,
+                IntBinaryOp::SLe => IntBinOp::INT_SLE,
+                IntBinaryOp::UGt => IntBinOp::INT_UGT,
+                IntBinaryOp::SGt => IntBinOp::INT_SGT,
+                IntBinaryOp::UGe => IntBinOp::INT_UGE,
+                IntBinaryOp::SGe => IntBinOp::INT_SGE,
+                IntBinaryOp::BAnd => IntBinOp::INT_BAND,
+                IntBinaryOp::BOr => IntBinOp::INT_BOR,
+                IntBinaryOp::BXor => IntBinOp::INT_BXOR,
+                IntBinaryOp::LShift => IntBinOp::INT_LSHIFT,
+                IntBinaryOp::ARShift => IntBinOp::INT_ARSHIFT,
+                IntBinaryOp::LRShift => IntBinOp::INT_LRSHIFT,
             };
-            (instruction, output)
+            (
+                MIRIntrinsic::Int {
+                    out,
+                    op: MIRIntIntrinsic::Binary { op, lhs, rhs },
+                },
+                output,
+            )
         }
         IntOp::Unary { op, value } => {
             let (out, value, output) = unary(context, value, result, span)?;
-            let instruction = match op {
-                IntUnaryOp::Neg => MIRIntIntrinsic::Neg { out, value },
-                IntUnaryOp::LNot => MIRIntIntrinsic::LNot { out, value },
-                IntUnaryOp::BNot => MIRIntIntrinsic::BNot { out, value },
+            let op = match op {
+                IntUnaryOp::Neg => IntUnOp::INT_NEG,
+                IntUnaryOp::LNot => IntUnOp::INT_LNOT,
+                IntUnaryOp::BNot => IntUnOp::INT_BNOT,
             };
-            (instruction, output)
+            (
+                MIRIntrinsic::Int {
+                    out,
+                    op: MIRIntIntrinsic::Unary { op, value },
+                },
+                output,
+            )
         }
-        IntOp::ToFloat {
-            value,
-            target,
-            signed,
-        } => {
+        IntOp::ToFloat { value, signed, .. } => {
             let (out, value, output) = unary(context, value, result, span)?;
-            let target = float_type(context, *target);
-            let signed = *signed;
-            (MIRIntIntrinsic::ToFloat { out, value, target, signed }, output)
+            (
+                MIRIntrinsic::Int {
+                    out,
+                    op: MIRIntIntrinsic::ToFloat {
+                        value,
+                        signed: *signed,
+                    },
+                },
+                output,
+            )
         }
-        IntOp::Cast {
-            value,
-            target,
-            sign_extend,
-        } => {
+        IntOp::Cast { value, sign_extend } => {
             let (out, value, output) = unary(context, value, result, span)?;
-            let target = int_type(context, *target);
-            let sign_extend = *sign_extend;
-            (MIRIntIntrinsic::IntCast { out, value, target, sign_extend }, output)
+            (
+                MIRIntrinsic::Int {
+                    out,
+                    op: MIRIntIntrinsic::Cast {
+                        value,
+                        sign_extend: *sign_extend,
+                    },
+                },
+                output,
+            )
         }
         IntOp::ToPtr { value, sign_extend } => {
             let (out, value, output) = unary(context, value, result, span)?;
-            let sign_extend = *sign_extend;
-            (MIRIntIntrinsic::ToPtr { out, value, sign_extend }, output)
+            (
+                MIRIntrinsic::Int {
+                    out,
+                    op: MIRIntIntrinsic::ToPtr {
+                        value,
+                        sign_extend: *sign_extend,
+                    },
+                },
+                output,
+            )
         }
     };
     emit(context, instruction, output, span)
@@ -173,38 +191,61 @@ pub fn float(
     let (instruction, output) = match intrinsic {
         FloatOp::Binary { op, lhs, rhs } => {
             let ((out, lhs, rhs), output) = binary(context, lhs, rhs, result, span)?;
-            let instruction = match op {
-            FloatBinaryOp::Add => MIRFloatIntrinsic::Add { out, lhs, rhs },
-            FloatBinaryOp::Sub => MIRFloatIntrinsic::Sub { out, lhs, rhs },
-            FloatBinaryOp::Mul => MIRFloatIntrinsic::Mul { out, lhs, rhs },
-            FloatBinaryOp::Div => MIRFloatIntrinsic::Div { out, lhs, rhs },
-            FloatBinaryOp::Eq => MIRFloatIntrinsic::Eq { out, lhs, rhs },
-            FloatBinaryOp::Neq => MIRFloatIntrinsic::Neq { out, lhs, rhs },
-            FloatBinaryOp::Lt => MIRFloatIntrinsic::Lt { out, lhs, rhs },
-            FloatBinaryOp::Le => MIRFloatIntrinsic::Le { out, lhs, rhs },
-            FloatBinaryOp::Gt => MIRFloatIntrinsic::Gt { out, lhs, rhs },
-            FloatBinaryOp::Geq => MIRFloatIntrinsic::Geq { out, lhs, rhs },
+            let op = match op {
+                FloatBinaryOp::Add => FloatBinOp::FLOAT_ADD,
+                FloatBinaryOp::Sub => FloatBinOp::FLOAT_SUB,
+                FloatBinaryOp::Mul => FloatBinOp::FLOAT_MUL,
+                FloatBinaryOp::Div => FloatBinOp::FLOAT_DIV,
+                FloatBinaryOp::Eq => FloatBinOp::FLOAT_EQ,
+                FloatBinaryOp::Neq => FloatBinOp::FLOAT_NEQ,
+                FloatBinaryOp::Lt => FloatBinOp::FLOAT_LT,
+                FloatBinaryOp::Le => FloatBinOp::FLOAT_LE,
+                FloatBinaryOp::Gt => FloatBinOp::FLOAT_GT,
+                FloatBinaryOp::Geq => FloatBinOp::FLOAT_GEQ,
             };
-            (instruction, output)
+            (
+                MIRIntrinsic::Float {
+                    out,
+                    op: MIRFloatIntrinsic::Binary { op, lhs, rhs },
+                },
+                output,
+            )
         }
         FloatOp::Neg { value } => {
             let (out, value, output) = unary(context, value, result, span)?;
-            (MIRFloatIntrinsic::Neg { out, value }, output)
+            (
+                MIRIntrinsic::Float {
+                    out,
+                    op: MIRFloatIntrinsic::Unary {
+                        op: FloatUnOp::FLOAT_NEG,
+                        value,
+                    },
+                },
+                output,
+            )
         }
-        FloatOp::ToInt {
-            value,
-            target,
-            signed,
-        } => {
-            let target_ty = lower_type(context.env_mut(), *target, span)?;
+        FloatOp::ToInt { value, signed, .. } => {
             let (out, value, output) = unary(context, value, result, span)?;
-            let signed = *signed;
-            (MIRFloatIntrinsic::ToInt { out, value, target_ty, signed }, output)
+            (
+                MIRIntrinsic::Float {
+                    out,
+                    op: MIRFloatIntrinsic::ToInt {
+                        value,
+                        signed: *signed,
+                    },
+                },
+                output,
+            )
         }
-        FloatOp::Cast { value, target } => {
-            let float_ty = float_type(context, *target);
+        FloatOp::Cast { value } => {
             let (out, value, output) = unary(context, value, result, span)?;
-            (MIRFloatIntrinsic::FloatCast { out, value, float_ty }, output)
+            (
+                MIRIntrinsic::Float {
+                    out,
+                    op: MIRFloatIntrinsic::Cast { value },
+                },
+                output,
+            )
         }
     };
     emit(context, instruction, output, span)
@@ -231,19 +272,35 @@ pub fn pointer(
         ));
     }
     let (instruction, output) = match intrinsic {
-        PointerOp::ToInt { ptr, target } => {
-            let target_ty = lower_type(context.env_mut(), *target, span)?;
+        PointerOp::ToInt { ptr } => {
             let ptr = runtime::value(context, ptr, span)?;
             let (out, output) = runtime::output(context, result, span)?;
-            (MIRPtrIntrinsic::ToInt { out, ptr, target_ty }, output)
+            (
+                MIRIntrinsic::Pointer {
+                    out,
+                    op: MIRPtrIntrinsic::ToInt { ptr },
+                },
+                output,
+            )
         }
         PointerOp::Offset { op, ptr, offset } => {
-            let ((out, ptr, offset), output) = binary(context, ptr, offset, result, span)?;
-            let instruction = match op {
-                PointerOffsetOp::Add => MIRPtrIntrinsic::Add { out, ptr, offset },
-                PointerOffsetOp::Sub => MIRPtrIntrinsic::Sub { out, ptr, offset },
+            let ((out, lhs, rhs), output) = binary(context, ptr, offset, result, span)?;
+            let op = match op {
+                PointerOffsetOp::Add => StridedPtrOp::PTR_ADD,
+                PointerOffsetOp::Sub => StridedPtrOp::PTR_SUB,
             };
-            (instruction, output)
+            (
+                MIRIntrinsic::Pointer {
+                    out,
+                    op: MIRPtrIntrinsic::Strided {
+                        op,
+                        lhs,
+                        rhs,
+                        stride: 1,
+                    },
+                },
+                output,
+            )
         }
         PointerOp::Diff { lhs, rhs, element } => {
             let stride = layout(context.env_mut(), *element, span)?.size();
@@ -252,25 +309,36 @@ pub fn pointer(
                 return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, subject));
             }
             let ((out, lhs, rhs), output) = binary(context, lhs, rhs, result, span)?;
-            let instruction = MIRPtrIntrinsic::Diff {
-                out,
-                lhs,
-                rhs,
-                stride,
-            };
-            (instruction, output)
+            (
+                MIRIntrinsic::Pointer {
+                    out,
+                    op: MIRPtrIntrinsic::Strided {
+                        op: StridedPtrOp::PTR_DIFF,
+                        lhs,
+                        rhs,
+                        stride,
+                    },
+                },
+                output,
+            )
         }
         PointerOp::Compare { op, lhs, rhs } => {
             let ((out, lhs, rhs), output) = binary(context, lhs, rhs, result, span)?;
-            let instruction = match op {
-                PointerCompareOp::Eq => MIRPtrIntrinsic::Eq { out, lhs, rhs },
-                PointerCompareOp::Neq => MIRPtrIntrinsic::Neq { out, lhs, rhs },
-                PointerCompareOp::Lt => MIRPtrIntrinsic::Lt { out, lhs, rhs },
-                PointerCompareOp::Leq => MIRPtrIntrinsic::Leq { out, lhs, rhs },
-                PointerCompareOp::Gt => MIRPtrIntrinsic::Gt { out, lhs, rhs },
-                PointerCompareOp::Geq => MIRPtrIntrinsic::Geq { out, lhs, rhs },
+            let op = match op {
+                PointerCompareOp::Eq => PtrCmpOp::PTR_EQ,
+                PointerCompareOp::Neq => PtrCmpOp::PTR_NEQ,
+                PointerCompareOp::Lt => PtrCmpOp::PTR_LT,
+                PointerCompareOp::Leq => PtrCmpOp::PTR_LEQ,
+                PointerCompareOp::Gt => PtrCmpOp::PTR_GT,
+                PointerCompareOp::Geq => PtrCmpOp::PTR_GEQ,
             };
-            (instruction, output)
+            (
+                MIRIntrinsic::Pointer {
+                    out,
+                    op: MIRPtrIntrinsic::Compare { op, lhs, rhs },
+                },
+                output,
+            )
         }
     };
     emit(context, instruction, output, span)

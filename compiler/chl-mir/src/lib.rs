@@ -12,8 +12,9 @@ pub use expr::instruction::{
     MIRBasicBlock, MIRInstruction, MIRInstructionKind, MIRStoreBitfield,
 };
 pub use expr::intrinsic::{
+    FloatBinOp, FloatIntrinsic, FloatUnOp, IntBinOp, IntIntrinsic, IntUnOp,
     MIRAggregateIntrinsic, MIRFloatIntrinsic, MIRIntIntrinsic, MIRInternalIntrinsic, MIRIntrinsic,
-    MIRPtrIntrinsic, MIRVAIntrinsic,
+    MIRPtrIntrinsic, MIRVAIntrinsic, PtrCmpOp, PtrIntrinsic, StridedPtrOp,
 };
 
 pub use ty::{

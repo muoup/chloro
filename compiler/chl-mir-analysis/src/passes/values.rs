@@ -63,27 +63,28 @@ impl Values {
     }
 
     fn integer(&self, env: &AnalysisEnvironment, op: &MIRIntIntrinsic) -> Option<i128> {
-        use MIRIntIntrinsic as I;
-        if let I::IntCast {
-            value,
-            sign_extend,
-            ..
-        } = op
-        {
-            return self
+        use chl_mir::IntBinOp;
+        match op {
+            MIRIntIntrinsic::Cast {
+                value,
+                sign_extend,
+            } => self
                 .value(env, value)
-                .filter(|value| *value == 0 || (*value == 1 && !sign_extend));
+                .filter(|value| *value == 0 || (*value == 1 && !sign_extend)),
+            MIRIntIntrinsic::Binary { op, lhs, rhs } => {
+                let evaluate: fn(i128, i128) -> i128 = match op {
+                    IntBinOp::INT_EQ => |a, b| i128::from(a == b),
+                    IntBinOp::INT_NEQ => |a, b| i128::from(a != b),
+                    IntBinOp::INT_SLT => |a, b| i128::from(a < b),
+                    IntBinOp::INT_SLE => |a, b| i128::from(a <= b),
+                    IntBinOp::INT_SGT => |a, b| i128::from(a > b),
+                    IntBinOp::INT_SGE => |a, b| i128::from(a >= b),
+                    _ => return None,
+                };
+                Some(evaluate(self.value(env, lhs)?, self.value(env, rhs)?))
+            }
+            _ => None,
         }
-        let (lhs, rhs, evaluate): (&MIRValue, &MIRValue, fn(i128, i128) -> i128) = match op {
-            I::Eq { lhs, rhs, .. } => (lhs, rhs, |a, b| i128::from(a == b)),
-            I::Neq { lhs, rhs, .. } => (lhs, rhs, |a, b| i128::from(a != b)),
-            I::SLt { lhs, rhs, .. } => (lhs, rhs, |a, b| i128::from(a < b)),
-            I::SLe { lhs, rhs, .. } => (lhs, rhs, |a, b| i128::from(a <= b)),
-            I::SGt { lhs, rhs, .. } => (lhs, rhs, |a, b| i128::from(a > b)),
-            I::SGe { lhs, rhs, .. } => (lhs, rhs, |a, b| i128::from(a >= b)),
-            _ => return None,
-        };
-        Some(evaluate(self.value(env, lhs)?, self.value(env, rhs)?))
     }
 }
 
@@ -178,7 +179,7 @@ impl AnalysisPass for Values {
             MIRInstructionKind::IntrinsicOp(op) => {
                 if let Some(target) = op.output_target() {
                     let value = match op {
-                        MIRIntrinsic::Int(op) => self.integer(env, op),
+                        MIRIntrinsic::Int { op, .. } => self.integer(env, op),
                         _ => None,
                     };
                     self.set(target, value);

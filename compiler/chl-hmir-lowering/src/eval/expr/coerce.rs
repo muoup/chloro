@@ -196,7 +196,7 @@ pub(crate) fn cast(
     match (env.resolve_kind(value.ty()), env.resolve_kind(target)) {
         (HMIRTypeKind::Int(from), HMIRTypeKind::Int(_)) => {
             let sign_extend = from.signed() && from.width() != HMIRIntWidth::I1;
-            let cast = IntOp::Cast { value, target, sign_extend };
+            let cast = IntOp::Cast { value, sign_extend };
             intrinsics::int(context, &cast, target, span)
         }
         (HMIRTypeKind::Int(from), HMIRTypeKind::Float(_)) => {
@@ -212,10 +212,10 @@ pub(crate) fn cast(
             intrinsics::float(context, &cast, target, span)
         }
         (HMIRTypeKind::Float(_), HMIRTypeKind::Float(_)) => {
-            intrinsics::float(context, &FloatOp::Cast { value, target }, target, span)
+            intrinsics::float(context, &FloatOp::Cast { value }, target, span)
         }
         (HMIRTypeKind::PointerTo { .. }, HMIRTypeKind::Int(_)) => {
-            let cast = PointerOp::ToInt { ptr: value, target };
+            let cast = PointerOp::ToInt { ptr: value };
             intrinsics::pointer(context, &cast, target, span)
         }
         (HMIRTypeKind::PointerTo { .. }, HMIRTypeKind::PointerTo { .. }) => {

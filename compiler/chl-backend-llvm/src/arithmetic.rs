@@ -1,79 +1,62 @@
 use crate::log::{LLVMError, LLVMResult};
 use crate::{CodegenValue, FunctionState, GlobalState};
-use chl_lmir::{LMIRIntBinOp, LMIRPtrBinOp};
-use inkwell::values::{AnyValue, AnyValueEnum, IntValue};
+use chl_lmir::{IntBinOp, PtrCmpOp, StridedPtrOp};
 use inkwell::IntPredicate;
+use inkwell::values::{AnyValue, AnyValueEnum, IntValue};
 
-pub(crate) fn generate_ptr_binop<'a, 'b>(
+pub(crate) fn generate_ptr_strided<'a, 'b>(
     global_state: &GlobalState<'a>,
     function_state: &FunctionState<'a, 'b>,
-    type_size: u64,
+    stride: u64,
     left_value: AnyValueEnum<'a>,
     right_value: AnyValueEnum<'a>,
-    op: LMIRPtrBinOp,
+    op: StridedPtrOp,
 ) -> LLVMResult<CodegenValue<'a>> {
+    let name = crate::instruction::inst_num();
     Ok(CodegenValue::Value(match op {
-        LMIRPtrBinOp::ADD => unsafe {
+        StridedPtrOp::PTR_ADD => unsafe {
             let i8_type = global_state.context.i8_type();
-            let scaled_right = function_state
+            let right = right_value.into_int_value();
+            let scaled = function_state
                 .builder
                 .build_int_mul(
-                    right_value.into_int_value(),
-                    right_value
-                        .into_int_value()
-                        .get_type()
-                        .const_int(type_size, false),
+                    right,
+                    right.get_type().const_int(stride, false),
                     crate::instruction::inst_num().as_str(),
                 )
-                .map_err(LLVMError::from_error)?
-                .as_any_value_enum();
-
+                .map_err(LLVMError::from_error)?;
             function_state
                 .builder
-                .build_in_bounds_gep(
-                    i8_type,
-                    left_value.into_pointer_value(),
-                    &[scaled_right.into_int_value()],
-                    crate::instruction::inst_num().as_str(),
-                )
+                .build_in_bounds_gep(i8_type, left_value.into_pointer_value(), &[scaled], &name)
                 .map_err(LLVMError::from_error)?
                 .as_any_value_enum()
         },
-        LMIRPtrBinOp::SUB => unsafe {
+        StridedPtrOp::PTR_SUB => unsafe {
+            let right = right_value.into_int_value();
             let negative = function_state
                 .builder
-                .build_int_neg(
-                    right_value.into_int_value(),
-                    crate::instruction::inst_num().as_str(),
-                )
-                .map_err(LLVMError::from_error)?
-                .as_any_value_enum();
-
-            let scaled_right = function_state
+                .build_int_neg(right, crate::instruction::inst_num().as_str())
+                .map_err(LLVMError::from_error)?;
+            let scaled = function_state
                 .builder
                 .build_int_mul(
-                    negative.into_int_value(),
-                    negative
-                        .into_int_value()
-                        .get_type()
-                        .const_int(type_size, false),
+                    negative,
+                    negative.get_type().const_int(stride, false),
                     crate::instruction::inst_num().as_str(),
                 )
-                .map_err(LLVMError::from_error)?
-                .as_any_value_enum();
-
+                .map_err(LLVMError::from_error)?;
             function_state
                 .builder
                 .build_in_bounds_gep(
                     global_state.context.i8_type(),
                     left_value.into_pointer_value(),
-                    &[scaled_right.into_int_value()],
-                    crate::instruction::inst_num().as_str(),
+                    &[scaled],
+                    &name,
                 )
                 .map_err(LLVMError::from_error)?
                 .as_any_value_enum()
         },
-        LMIRPtrBinOp::DIFF => {
+        StridedPtrOp::PTR_DIFF => {
             let pointer_int_type = global_state.pointer_int_type;
             let left = function_state
                 .builder
@@ -96,13 +79,13 @@ pub(crate) fn generate_ptr_binop<'a, 'b>(
                 .build_int_sub(left, right, crate::instruction::inst_num().as_str())
                 .map_err(LLVMError::from_error)?;
 
-            if type_size > 1 {
+            if stride > 1 {
                 function_state
                     .builder
                     .build_int_exact_signed_div(
                         byte_difference,
-                        pointer_int_type.const_int(type_size, false),
-                        crate::instruction::inst_num().as_str(),
+                        pointer_int_type.const_int(stride, false),
+                        &name,
                     )
                     .map_err(LLVMError::from_error)?
                     .as_any_value_enum()
@@ -110,328 +93,131 @@ pub(crate) fn generate_ptr_binop<'a, 'b>(
                 byte_difference.as_any_value_enum()
             }
         }
-        LMIRPtrBinOp::EQ => function_state
-            .builder
-            .build_int_compare(
-                IntPredicate::EQ,
-                left_value.into_pointer_value(),
-                right_value.into_pointer_value(),
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-        LMIRPtrBinOp::NE => function_state
-            .builder
-            .build_int_compare(
-                IntPredicate::NE,
-                left_value.into_pointer_value(),
-                right_value.into_pointer_value(),
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-        LMIRPtrBinOp::LT => function_state
-            .builder
-            .build_int_compare(
-                IntPredicate::ULT,
-                left_value.into_pointer_value(),
-                right_value.into_pointer_value(),
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-        LMIRPtrBinOp::LE => function_state
-            .builder
-            .build_int_compare(
-                IntPredicate::ULE,
-                left_value.into_pointer_value(),
-                right_value.into_pointer_value(),
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-        LMIRPtrBinOp::GT => function_state
-            .builder
-            .build_int_compare(
-                IntPredicate::UGT,
-                left_value.into_pointer_value(),
-                right_value.into_pointer_value(),
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-        LMIRPtrBinOp::GE => function_state
-            .builder
-            .build_int_compare(
-                IntPredicate::UGE,
-                left_value.into_pointer_value(),
-                right_value.into_pointer_value(),
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
     }))
 }
 
+pub(crate) fn generate_ptr_cmp<'a, 'b>(
+    function_state: &FunctionState<'a, 'b>,
+    left_value: AnyValueEnum<'a>,
+    right_value: AnyValueEnum<'a>,
+    op: PtrCmpOp,
+) -> LLVMResult<CodegenValue<'a>> {
+    let predicate = match op {
+        PtrCmpOp::PTR_EQ => IntPredicate::EQ,
+        PtrCmpOp::PTR_NEQ => IntPredicate::NE,
+        PtrCmpOp::PTR_LT => IntPredicate::ULT,
+        PtrCmpOp::PTR_LEQ => IntPredicate::ULE,
+        PtrCmpOp::PTR_GT => IntPredicate::UGT,
+        PtrCmpOp::PTR_GEQ => IntPredicate::UGE,
+    };
+    let value = function_state
+        .builder
+        .build_int_compare(
+            predicate,
+            left_value.into_pointer_value(),
+            right_value.into_pointer_value(),
+            crate::instruction::inst_num().as_str(),
+        )
+        .map_err(LLVMError::from_error)?
+        .as_any_value_enum();
+    Ok(CodegenValue::Value(value))
+}
+
 pub(crate) fn generate_int_binop<'a, 'b>(
-    _: &GlobalState<'a>,
     function_state: &FunctionState<'a, 'b>,
     left_value: IntValue<'a>,
     right_value: IntValue<'a>,
-    op: LMIRIntBinOp,
+    op: IntBinOp,
 ) -> LLVMResult<CodegenValue<'a>> {
+    let name = crate::instruction::inst_num();
+    let cmp = |predicate| {
+        function_state
+            .builder
+            .build_int_compare(predicate, left_value, right_value, &name)
+            .map_err(LLVMError::from_error)
+            .map(|value| value.as_any_value_enum())
+    };
     let inst_return = match op {
-        LMIRIntBinOp::ADD => function_state
+        IntBinOp::INT_ADD => function_state
             .builder
-            .build_int_add(
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
+            .build_int_add(left_value, right_value, &name)
             .map_err(LLVMError::from_error)?
             .as_any_value_enum(),
-        LMIRIntBinOp::SUB => function_state
+        IntBinOp::INT_SUB => function_state
             .builder
-            .build_int_sub(
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
+            .build_int_sub(left_value, right_value, &name)
             .map_err(LLVMError::from_error)?
             .as_any_value_enum(),
-        LMIRIntBinOp::IMUL => function_state
+        IntBinOp::INT_SMUL => function_state
             .builder
-            .build_int_nsw_mul(
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
+            .build_int_nsw_mul(left_value, right_value, &name)
             .map_err(LLVMError::from_error)?
             .as_any_value_enum(),
-        LMIRIntBinOp::MUL => function_state
+        IntBinOp::INT_UMUL => function_state
             .builder
-            .build_int_mul(
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
+            .build_int_mul(left_value, right_value, &name)
             .map_err(LLVMError::from_error)?
             .as_any_value_enum(),
-        LMIRIntBinOp::IDIV => function_state
+        IntBinOp::INT_SDIV => function_state
             .builder
-            .build_int_signed_div(
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
+            .build_int_signed_div(left_value, right_value, &name)
             .map_err(LLVMError::from_error)?
             .as_any_value_enum(),
-        LMIRIntBinOp::UDIV => function_state
+        IntBinOp::INT_UDIV => function_state
             .builder
-            .build_int_unsigned_div(
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
+            .build_int_unsigned_div(left_value, right_value, &name)
             .map_err(LLVMError::from_error)?
             .as_any_value_enum(),
-        LMIRIntBinOp::IREM => function_state
+        IntBinOp::INT_SMOD => function_state
             .builder
-            .build_int_signed_rem(
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
+            .build_int_signed_rem(left_value, right_value, &name)
             .map_err(LLVMError::from_error)?
             .as_any_value_enum(),
-        LMIRIntBinOp::UREM => function_state
+        IntBinOp::INT_UMOD => function_state
             .builder
-            .build_int_unsigned_rem(
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
+            .build_int_unsigned_rem(left_value, right_value, &name)
             .map_err(LLVMError::from_error)?
             .as_any_value_enum(),
-        LMIRIntBinOp::IGT => function_state
+        IntBinOp::INT_ARSHIFT => function_state
             .builder
-            .build_int_compare(
-                IntPredicate::SGT,
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
+            .build_right_shift(left_value, right_value, true, &name)
             .map_err(LLVMError::from_error)?
             .as_any_value_enum(),
-        LMIRIntBinOp::UGT => function_state
+        IntBinOp::INT_LRSHIFT => function_state
             .builder
-            .build_int_compare(
-                IntPredicate::UGT,
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
+            .build_right_shift(left_value, right_value, false, &name)
             .map_err(LLVMError::from_error)?
             .as_any_value_enum(),
-        LMIRIntBinOp::IGE => function_state
+        IntBinOp::INT_LSHIFT => function_state
             .builder
-            .build_int_compare(
-                IntPredicate::SGE,
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
+            .build_left_shift(left_value, right_value, &name)
             .map_err(LLVMError::from_error)?
             .as_any_value_enum(),
-        LMIRIntBinOp::UGE => function_state
+        IntBinOp::INT_BAND => function_state
             .builder
-            .build_int_compare(
-                IntPredicate::UGE,
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
+            .build_and(left_value, right_value, &name)
             .map_err(LLVMError::from_error)?
             .as_any_value_enum(),
-        LMIRIntBinOp::ILT => function_state
+        IntBinOp::INT_BOR => function_state
             .builder
-            .build_int_compare(
-                IntPredicate::SLT,
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
+            .build_or(left_value, right_value, &name)
             .map_err(LLVMError::from_error)?
             .as_any_value_enum(),
-        LMIRIntBinOp::ULT => function_state
+        IntBinOp::INT_BXOR => function_state
             .builder
-            .build_int_compare(
-                IntPredicate::ULT,
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
+            .build_xor(left_value, right_value, &name)
             .map_err(LLVMError::from_error)?
             .as_any_value_enum(),
-        LMIRIntBinOp::ILE => function_state
-            .builder
-            .build_int_compare(
-                IntPredicate::SLE,
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-
-        LMIRIntBinOp::ASHR => function_state
-            .builder
-            .build_right_shift(
-                left_value,
-                right_value,
-                true,
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-        LMIRIntBinOp::LSHR => function_state
-            .builder
-            .build_right_shift(
-                left_value,
-                right_value,
-                false,
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-
-        LMIRIntBinOp::SHL => function_state
-            .builder
-            .build_left_shift(
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-
-        LMIRIntBinOp::BAND => function_state
-            .builder
-            .build_and(
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-        LMIRIntBinOp::BOR => function_state
-            .builder
-            .build_or(
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-        LMIRIntBinOp::BXOR => function_state
-            .builder
-            .build_xor(
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-        LMIRIntBinOp::LAND => function_state
-            .builder
-            .build_int_compare(
-                IntPredicate::NE,
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-        LMIRIntBinOp::LOR => function_state
-            .builder
-            .build_int_compare(
-                IntPredicate::NE,
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-        LMIRIntBinOp::EQ => function_state
-            .builder
-            .build_int_compare(
-                IntPredicate::EQ,
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-        LMIRIntBinOp::NE => function_state
-            .builder
-            .build_int_compare(
-                IntPredicate::NE,
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
-        LMIRIntBinOp::ULE => function_state
-            .builder
-            .build_int_compare(
-                IntPredicate::ULE,
-                left_value,
-                right_value,
-                crate::instruction::inst_num().as_str(),
-            )
-            .map_err(LLVMError::from_error)?
-            .as_any_value_enum(),
+        IntBinOp::INT_EQ => cmp(IntPredicate::EQ)?,
+        IntBinOp::INT_NEQ => cmp(IntPredicate::NE)?,
+        IntBinOp::INT_SLT => cmp(IntPredicate::SLT)?,
+        IntBinOp::INT_SLE => cmp(IntPredicate::SLE)?,
+        IntBinOp::INT_SGT => cmp(IntPredicate::SGT)?,
+        IntBinOp::INT_SGE => cmp(IntPredicate::SGE)?,
+        IntBinOp::INT_ULT => cmp(IntPredicate::ULT)?,
+        IntBinOp::INT_ULE => cmp(IntPredicate::ULE)?,
+        IntBinOp::INT_UGT => cmp(IntPredicate::UGT)?,
+        IntBinOp::INT_UGE => cmp(IntPredicate::UGE)?,
     };
 
     Ok(CodegenValue::Value(inst_return))

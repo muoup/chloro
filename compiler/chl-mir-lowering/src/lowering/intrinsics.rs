@@ -5,10 +5,9 @@ use chl_tokens::TokenRange;
 
 use crate::context::FunctionContext;
 
-use super::values::{target_type, write_target};
+use super::values::{read, target_type, write_target};
 
 mod aggregate;
-mod arithmetic;
 mod internal;
 
 pub(super) fn lower_intrinsic(
@@ -17,9 +16,18 @@ pub(super) fn lower_intrinsic(
     span: &TokenRange,
 ) {
     match op {
-        MIRIntrinsic::Int(op) => arithmetic::integer(context, op),
-        MIRIntrinsic::Float(op) => arithmetic::float(context, op),
-        MIRIntrinsic::Pointer(op) => arithmetic::pointer(context, op),
+        MIRIntrinsic::Int { out, op } => {
+            let lowered = op.map(|value| read(context, value));
+            output(context, out, LMIRInstructionKind::Int(lowered));
+        }
+        MIRIntrinsic::Float { out, op } => {
+            let lowered = op.map(|value| read(context, value));
+            output(context, out, LMIRInstructionKind::Float(lowered));
+        }
+        MIRIntrinsic::Pointer { out, op } => {
+            let lowered = op.map(|value| read(context, value));
+            output(context, out, LMIRInstructionKind::Pointer(lowered));
+        }
         MIRIntrinsic::Aggregate(op) => aggregate::lower(context, op),
         MIRIntrinsic::Internal(op) => internal::lower(context, op, span),
         MIRIntrinsic::VA(op) => internal::variadic(context, op),

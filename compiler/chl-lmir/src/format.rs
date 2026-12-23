@@ -2,10 +2,10 @@ use chl_util::identifier::CHLIdent;
 
 use crate::types::{LMIRFloatType, LMIRIntegerType, LMIRType, LMIRTypeKind, TypeSize};
 use crate::{
-    LMIRBasicBlock, LMIRBlockTarget, LMIRFloatBinOp, LMIRFloatUnOp, LMIRFunction,
+    FloatIntrinsic, IntIntrinsic, LMIRBasicBlock, LMIRBlockTarget, LMIRFunction,
     LMIRFunctionPrototype, LMIRFunctionSignature, LMIRGlobalInitializer, LMIRGlobalState,
-    LMIRGlobalType, LMIRInstruction, LMIRInstructionKind, LMIRIntBinOp, LMIRIntUnOp, LMIRPtrBinOp,
-    LMIRRegister, LMIRUnit, LMIRValue,
+    LMIRGlobalType, LMIRInstruction, LMIRInstructionKind, LMIRRegister, LMIRUnit, LMIRValue,
+    PtrIntrinsic,
 };
 use std::fmt::{Display, Formatter};
 
@@ -259,18 +259,48 @@ impl Display for LMIRInstruction {
                 write!(f, "{struct_}.[{field_index}] (+{field_offset})")
             }
 
-            LMIRInstructionKind::Coercion {
-                value,
-                coercion_type,
-            } => {
-                let coerce_type_str = format!("{coercion_type:?}").to_ascii_lowercase();
-
-                write!(
-                    f,
-                    "coerce.{} {value} -> {}",
-                    coerce_type_str, self.value_type
-                )
+            LMIRInstructionKind::BitCast { value } => {
+                write!(f, "bitcast {value} -> {}", self.value_type)
             }
+            LMIRInstructionKind::Int(op) => match op {
+                IntIntrinsic::Unary { op, value } => write!(f, "{op} {value} [i]"),
+                IntIntrinsic::Binary { op, lhs, rhs } => write!(f, "{lhs} {op} {rhs} [i]"),
+                IntIntrinsic::Cast { value, sign_extend } => {
+                    let kind = if *sign_extend { "sext" } else { "zext" };
+                    write!(f, "int_cast.{kind} {value} -> {}", self.value_type)
+                }
+                IntIntrinsic::ToFloat { value, signed } => {
+                    let kind = if *signed { "signed" } else { "unsigned" };
+                    write!(f, "int_to_float.{kind} {value} -> {}", self.value_type)
+                }
+                IntIntrinsic::ToPtr { value, sign_extend } => {
+                    let kind = if *sign_extend { "signed" } else { "unsigned" };
+                    write!(f, "int_to_ptr.{kind} {value} -> {}", self.value_type)
+                }
+            },
+            LMIRInstructionKind::Float(op) => match op {
+                FloatIntrinsic::Unary { op, value } => write!(f, "{op} {value} [f]"),
+                FloatIntrinsic::Binary { op, lhs, rhs } => write!(f, "{lhs} {op} {rhs} [f]"),
+                FloatIntrinsic::Cast { value } => {
+                    write!(f, "float_cast {value} -> {}", self.value_type)
+                }
+                FloatIntrinsic::ToInt { value, signed } => {
+                    let kind = if *signed { "signed" } else { "unsigned" };
+                    write!(f, "float_to_int.{kind} {value} -> {}", self.value_type)
+                }
+            },
+            LMIRInstructionKind::Pointer(op) => match op {
+                PtrIntrinsic::Strided {
+                    op,
+                    lhs,
+                    rhs,
+                    stride,
+                } => write!(f, "{lhs} {op} {rhs} [ptr, {stride}b]"),
+                PtrIntrinsic::Compare { op, lhs, rhs } => write!(f, "{lhs} {op} {rhs} [ptr]"),
+                PtrIntrinsic::ToInt { ptr } => {
+                    write!(f, "ptr_to_int {ptr} -> {}", self.value_type)
+                }
+            },
             LMIRInstructionKind::Return { value } => {
                 write!(f, "return")?;
 
@@ -341,27 +371,6 @@ impl Display for LMIRInstruction {
             LMIRInstructionKind::VaArg { list, ty } => {
                 write!(f, "va_arg({list}, {ty})")
             }
-            LMIRInstructionKind::PointerBinOp {
-                left,
-                ptr_type,
-                type_size,
-                right,
-                op,
-            } => {
-                write!(f, "{left} {op} {right} [{ptr_type}*, {type_size}]")
-            }
-            LMIRInstructionKind::IntegerBinOp { left, right, op } => {
-                write!(f, "{left} {op} {right} [i]")
-            }
-            LMIRInstructionKind::IntegerUnOp { op, value } => {
-                write!(f, "{op:?} {value} [i]")
-            }
-            LMIRInstructionKind::FloatBinOp { left, right, op } => {
-                write!(f, "{left} {op} {right} [f]")
-            }
-            LMIRInstructionKind::FloatUnOp { op, value } => {
-                write!(f, "{op:?} {value} [f]")
-            }
             LMIRInstructionKind::GetFunctionAddr { func: func_name } => {
                 write!(f, "get_function_addr {func_name}")
             }
@@ -380,119 +389,6 @@ impl Display for LMIRInstruction {
 impl Display for TypeSize {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}b", usize::from(*self))
-    }
-}
-
-impl Display for LMIRPtrBinOp {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}",
-            match self {
-                LMIRPtrBinOp::ADD => "+",
-                LMIRPtrBinOp::SUB => "-",
-                LMIRPtrBinOp::DIFF => "diff",
-
-                LMIRPtrBinOp::EQ => "==",
-                LMIRPtrBinOp::NE => "!=",
-
-                LMIRPtrBinOp::LT => "<",
-                LMIRPtrBinOp::GT => ">",
-                LMIRPtrBinOp::LE => "<=",
-                LMIRPtrBinOp::GE => ">=",
-            },
-        )
-    }
-}
-
-impl Display for LMIRIntBinOp {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}",
-            match self {
-                LMIRIntBinOp::ADD => "+",
-                LMIRIntBinOp::SUB => "-",
-                LMIRIntBinOp::MUL => "*",
-                LMIRIntBinOp::IMUL => "i*",
-                LMIRIntBinOp::UDIV => "u/",
-                LMIRIntBinOp::IDIV => "i/",
-                LMIRIntBinOp::UREM => "u%",
-                LMIRIntBinOp::IREM => "i%",
-
-                LMIRIntBinOp::SHL => "<<",
-                LMIRIntBinOp::ASHR => "a>>",
-                LMIRIntBinOp::LSHR => "l>>",
-
-                LMIRIntBinOp::BAND => "&",
-                LMIRIntBinOp::BOR => "|",
-                LMIRIntBinOp::BXOR => "^",
-
-                LMIRIntBinOp::LAND => "&&",
-                LMIRIntBinOp::LOR => "||",
-
-                LMIRIntBinOp::EQ => "==",
-                LMIRIntBinOp::NE => "!=",
-
-                LMIRIntBinOp::ILT => "<",
-                LMIRIntBinOp::IGT => ">",
-                LMIRIntBinOp::ILE => "<=",
-                LMIRIntBinOp::IGE => ">=",
-
-                LMIRIntBinOp::ULT => "(u) <",
-                LMIRIntBinOp::UGT => "(u) >",
-                LMIRIntBinOp::ULE => "(u) <=",
-                LMIRIntBinOp::UGE => "(u) >=",
-            },
-        )
-    }
-}
-
-impl Display for LMIRIntUnOp {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}",
-            match self {
-                LMIRIntUnOp::BNOT => "~",
-                LMIRIntUnOp::LNOT => "!",
-                LMIRIntUnOp::NEG => "-",
-            },
-        )
-    }
-}
-
-impl Display for LMIRFloatBinOp {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}",
-            match self {
-                LMIRFloatBinOp::ADD => "+",
-                LMIRFloatBinOp::SUB => "-",
-                LMIRFloatBinOp::FMUL => "*",
-                LMIRFloatBinOp::FDIV => "/",
-
-                LMIRFloatBinOp::EQ => "==",
-                LMIRFloatBinOp::NEQ => "!=",
-                LMIRFloatBinOp::FLT => "<",
-                LMIRFloatBinOp::FLE => "<=",
-                LMIRFloatBinOp::FGT => ">",
-                LMIRFloatBinOp::FGE => ">=",
-            },
-        )
-    }
-}
-
-impl Display for LMIRFloatUnOp {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}",
-            match self {
-                LMIRFloatUnOp::NEG => "-",
-            },
-        )
     }
 }
 

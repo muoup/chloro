@@ -7,15 +7,16 @@ use crate::value_type::get_cranelift_type;
 use crate::varargs;
 use crate::{CodegenValue, FunctionState};
 use cranelift::codegen::ir;
+use cranelift::codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift::codegen::ir::stackslot::StackSize;
 use cranelift::frontend::Switch;
 use cranelift::prelude::{InstBuilder, MemFlagsData, StackSlotData, StackSlotKind};
 use cranelift_module::Module;
 use chl_lmir::compiler_functions::ASSERTION;
-use chl_lmir::types::{LMIRFloatType, LMIRType, LMIRTypeKind};
+use chl_lmir::types::LMIRType;
 use chl_lmir::{
-    LMIRBlockTarget, LMIRCoercionType, LMIRFloatBinOp, LMIRFloatUnOp, LMIRInstruction,
-    LMIRInstructionKind, LMIRIntBinOp, LMIRIntUnOp, LMIRPtrBinOp, LMIRReturnABI,
+    FloatBinOp, FloatIntrinsic, FloatUnOp, IntBinOp, IntIntrinsic, IntUnOp, LMIRBlockTarget,
+    LMIRInstruction, LMIRInstructionKind, LMIRReturnABI, PtrCmpOp, PtrIntrinsic, StridedPtrOp,
 };
 use chl_log::catalogue::backend::*;
 use chl_log::error::CHLRawResult;
@@ -245,312 +246,289 @@ pub(crate) fn codegen_instruction(
             CodegenValue::Value(context.builder.ins().func_addr(pointer, func_ref))
         }
 
-        LMIRInstructionKind::Coercion {
-            value,
-            coercion_type: LMIRCoercionType::PtrToInt,
-        } => {
-            let bytes = usize::from(instruction.value_type.size());
-            let val = context.get_value(value)?;
-
-            if bytes < context.pointer_type.bytes() as usize {
-                CodegenValue::Value(
-                    context.builder.ins().ireduce(
-                        ir::Type::int(bytes as u16 * 8)
-                            .unwrap_or_else(|| panic!("Unsupported integer size: {}", bytes * 8)),
-                        val.as_value(),
-                    ),
-                )
-            } else {
-                val
-            }
-        }
-
-        LMIRInstructionKind::Coercion {
-            coercion_type: LMIRCoercionType::IntToPtr { from: ty, sextend },
-            value,
-        } => {
-            let val = context.get_value(value)?;
-
-            if (ty.bytes() as u32) < context.pointer_type.bytes() {
-                let _ty = get_cranelift_type(&instruction.value_type)?;
-
-                if *sextend {
-                    CodegenValue::Value(context.builder.ins().sextend(_ty, val.as_value()))
-                } else {
-                    CodegenValue::Value(context.builder.ins().uextend(_ty, val.as_value()))
-                }
-            } else {
-                val
-            }
-        }
-
-        LMIRInstructionKind::PointerBinOp {
-            op,
-            left,
-            right,
-            type_size,
-            ..
-        } => {
-            let left = context.get_value(left)?.as_value();
-            let right = context.get_value(right)?.as_value();
-            let _ty = &instruction.value_type;
-
-            let inst =
-                match op {
-                    LMIRPtrBinOp::ADD => {
-                        let right_scaled = context
-                            .builder
-                            .ins()
-                            .imul_imm_s(right, usize::from(*type_size) as i64);
-
-                        context.builder.ins().iadd(left, right_scaled)
+        LMIRInstructionKind::Pointer(op) => match op {
+            PtrIntrinsic::Strided {
+                op,
+                lhs,
+                rhs,
+                stride,
+            } => {
+                let left = context.get_value(lhs)?.as_value();
+                let right = context.get_value(rhs)?.as_value();
+                let stride = *stride as i64;
+                let inst = match op {
+                    StridedPtrOp::PTR_ADD => {
+                        let scaled = context.builder.ins().imul_imm_s(right, stride);
+                        context.builder.ins().iadd(left, scaled)
                     }
-
-                    LMIRPtrBinOp::SUB => {
-                        let right_scaled = context
-                            .builder
-                            .ins()
-                            .imul_imm_s(right, usize::from(*type_size) as i64);
-
-                        context.builder.ins().isub(left, right_scaled)
+                    StridedPtrOp::PTR_SUB => {
+                        let scaled = context.builder.ins().imul_imm_s(right, stride);
+                        context.builder.ins().isub(left, scaled)
                     }
-
-                    LMIRPtrBinOp::DIFF => {
+                    StridedPtrOp::PTR_DIFF => {
                         let byte_difference = context.builder.ins().isub(left, right);
-                        let type_size = usize::from(*type_size) as i64;
-
-                        if type_size > 1 {
-                            context.builder.ins().sdiv_imm_s(byte_difference, type_size)
+                        if stride > 1 {
+                            context.builder.ins().sdiv_imm_s(byte_difference, stride)
                         } else {
                             byte_difference
                         }
                     }
+                };
+                CodegenValue::Value(inst)
+            }
+            PtrIntrinsic::Compare { op, lhs, rhs } => {
+                let left = context.get_value(lhs)?.as_value();
+                let right = context.get_value(rhs)?.as_value();
+                let cc = match op {
+                    PtrCmpOp::PTR_EQ => IntCC::Equal,
+                    PtrCmpOp::PTR_NEQ => IntCC::NotEqual,
+                    PtrCmpOp::PTR_LT => IntCC::UnsignedLessThan,
+                    PtrCmpOp::PTR_LEQ => IntCC::UnsignedLessThanOrEqual,
+                    PtrCmpOp::PTR_GT => IntCC::UnsignedGreaterThan,
+                    PtrCmpOp::PTR_GEQ => IntCC::UnsignedGreaterThanOrEqual,
+                };
+                CodegenValue::Value(context.builder.ins().icmp(cc, left, right))
+            }
+            PtrIntrinsic::ToInt { ptr } => {
+                let bytes = usize::from(instruction.value_type.size());
+                let val = context.get_value(ptr)?;
+                if bytes < context.pointer_type.bytes() as usize {
+                    CodegenValue::Value(
+                        context.builder.ins().ireduce(
+                            ir::Type::int(bytes as u16 * 8).unwrap_or_else(|| {
+                                panic!("Unsupported integer size: {}", bytes * 8)
+                            }),
+                            val.as_value(),
+                        ),
+                    )
+                } else {
+                    val
+                }
+            }
+        },
 
-                    LMIRPtrBinOp::EQ => {
+        LMIRInstructionKind::Int(op) => match op {
+            IntIntrinsic::Binary { op, lhs, rhs } => {
+                let left = context.get_value(lhs)?.as_value();
+                let right = context.get_value(rhs)?.as_value();
+                let inst = match op {
+                    IntBinOp::INT_ADD => context.builder.ins().iadd(left, right),
+                    IntBinOp::INT_SUB => context.builder.ins().isub(left, right),
+                    IntBinOp::INT_SMUL | IntBinOp::INT_UMUL => {
+                        context.builder.ins().imul(left, right)
+                    }
+                    IntBinOp::INT_SDIV => context.builder.ins().sdiv(left, right),
+                    IntBinOp::INT_SMOD => context.builder.ins().srem(left, right),
+                    IntBinOp::INT_UDIV => context.builder.ins().udiv(left, right),
+                    IntBinOp::INT_UMOD => context.builder.ins().urem(left, right),
+                    IntBinOp::INT_LSHIFT => context.builder.ins().ishl(left, right),
+                    IntBinOp::INT_ARSHIFT => context.builder.ins().sshr(left, right),
+                    IntBinOp::INT_LRSHIFT => context.builder.ins().ushr(left, right),
+                    IntBinOp::INT_BAND => context.builder.ins().band(left, right),
+                    IntBinOp::INT_BOR => context.builder.ins().bor(left, right),
+                    IntBinOp::INT_BXOR => context.builder.ins().bxor(left, right),
+                    IntBinOp::INT_EQ => {
                         context
                             .builder
                             .ins()
-                            .icmp(ir::condcodes::IntCC::Equal, left, right)
+                            .icmp(IntCC::Equal, left, right)
                     }
-                    LMIRPtrBinOp::NE => {
+                    IntBinOp::INT_NEQ => {
                         context
                             .builder
                             .ins()
-                            .icmp(ir::condcodes::IntCC::NotEqual, left, right)
+                            .icmp(IntCC::NotEqual, left, right)
                     }
-
-                    LMIRPtrBinOp::LT => context.builder.ins().icmp(
-                        ir::condcodes::IntCC::SignedLessThan,
+                    IntBinOp::INT_SLT => context.builder.ins().icmp(
+                        IntCC::SignedLessThan,
                         left,
                         right,
                     ),
-                    LMIRPtrBinOp::GT => context.builder.ins().icmp(
-                        ir::condcodes::IntCC::SignedGreaterThan,
+                    IntBinOp::INT_SGT => context.builder.ins().icmp(
+                        IntCC::SignedGreaterThan,
                         left,
                         right,
                     ),
-                    LMIRPtrBinOp::LE => context.builder.ins().icmp(
-                        ir::condcodes::IntCC::SignedLessThanOrEqual,
+                    IntBinOp::INT_SLE => context.builder.ins().icmp(
+                        IntCC::SignedLessThanOrEqual,
                         left,
                         right,
                     ),
-                    LMIRPtrBinOp::GE => context.builder.ins().icmp(
-                        ir::condcodes::IntCC::SignedGreaterThanOrEqual,
+                    IntBinOp::INT_SGE => context.builder.ins().icmp(
+                        IntCC::SignedGreaterThanOrEqual,
+                        left,
+                        right,
+                    ),
+                    IntBinOp::INT_ULT => context.builder.ins().icmp(
+                        IntCC::UnsignedLessThan,
+                        left,
+                        right,
+                    ),
+                    IntBinOp::INT_UGT => context.builder.ins().icmp(
+                        IntCC::UnsignedGreaterThan,
+                        left,
+                        right,
+                    ),
+                    IntBinOp::INT_ULE => context.builder.ins().icmp(
+                        IntCC::UnsignedLessThanOrEqual,
+                        left,
+                        right,
+                    ),
+                    IntBinOp::INT_UGE => context.builder.ins().icmp(
+                        IntCC::UnsignedGreaterThanOrEqual,
                         left,
                         right,
                     ),
                 };
-
-            CodegenValue::Value(inst)
-        }
-
-        LMIRInstructionKind::IntegerBinOp { op, left, right } => {
-            let left = context.get_value(left)?.as_value();
-            let right = context.get_value(right)?.as_value();
-
-            let inst = match op {
-                LMIRIntBinOp::ADD => context.builder.ins().iadd(left, right),
-                LMIRIntBinOp::SUB => context.builder.ins().isub(left, right),
-                LMIRIntBinOp::IMUL | LMIRIntBinOp::MUL => context.builder.ins().imul(left, right),
-                LMIRIntBinOp::IDIV => context.builder.ins().sdiv(left, right),
-                LMIRIntBinOp::IREM => context.builder.ins().srem(left, right),
-
-                LMIRIntBinOp::UDIV => context.builder.ins().udiv(left, right),
-                LMIRIntBinOp::UREM => context.builder.ins().urem(left, right),
-
-                LMIRIntBinOp::SHL => context.builder.ins().ishl(left, right),
-                LMIRIntBinOp::ASHR => context.builder.ins().sshr(left, right),
-                LMIRIntBinOp::LSHR => context.builder.ins().ushr(left, right),
-
-                LMIRIntBinOp::BAND => context.builder.ins().band(left, right),
-                LMIRIntBinOp::BOR => context.builder.ins().bor(left, right),
-                LMIRIntBinOp::BXOR => context.builder.ins().bxor(left, right),
-
-                LMIRIntBinOp::LAND => {
-                    let left =
+                CodegenValue::Value(inst)
+            }
+            IntIntrinsic::Unary { op, value } => {
+                let val = context.get_value(value)?.as_value();
+                let inst = match op {
+                    IntUnOp::INT_NEG => context.builder.ins().ineg(val),
+                    IntUnOp::INT_BNOT => context.builder.ins().bnot(val),
+                    IntUnOp::INT_LNOT => {
                         context
                             .builder
                             .ins()
-                            .icmp_imm_s(ir::condcodes::IntCC::NotEqual, left, 0);
-                    let right =
-                        context
-                            .builder
-                            .ins()
-                            .icmp_imm_s(ir::condcodes::IntCC::NotEqual, right, 0);
+                            .icmp_imm_s(IntCC::Equal, val, 0)
+                    }
+                };
+                CodegenValue::Value(inst)
+            }
+            IntIntrinsic::Cast { value, sign_extend } => {
+                let val = context.get_value(value)?.as_value();
+                let target_type = get_cranelift_type(&instruction.value_type)?;
+                let val_type = context.builder.func.dfg.value_type(val);
+                let result = if val_type.bits() < target_type.bits() {
+                    if *sign_extend {
+                        context.builder.ins().sextend(target_type, val)
+                    } else {
+                        context.builder.ins().uextend(target_type, val)
+                    }
+                } else if val_type.bits() > target_type.bits() {
+                    context.builder.ins().ireduce(target_type, val)
+                } else {
+                    val
+                };
+                CodegenValue::Value(result)
+            }
+            IntIntrinsic::ToFloat { value, signed } => {
+                let val = context.get_value(value)?.as_value();
+                let target_type = get_cranelift_type(&instruction.value_type)?;
+                let inst = if *signed {
+                    context.builder.ins().fcvt_from_sint(target_type, val)
+                } else {
+                    context.builder.ins().fcvt_from_uint(target_type, val)
+                };
+                CodegenValue::Value(inst)
+            }
+            IntIntrinsic::ToPtr { value, sign_extend } => {
+                let val = context.get_value(value)?.as_value();
+                let val_bytes = context.builder.func.dfg.value_type(val).bytes();
+                let ptr_bytes = context.pointer_type.bytes();
+                let inst = if val_bytes < ptr_bytes {
+                    if *sign_extend {
+                        context.builder.ins().sextend(context.pointer_type, val)
+                    } else {
+                        context.builder.ins().uextend(context.pointer_type, val)
+                    }
+                } else if val_bytes > ptr_bytes {
+                    context.builder.ins().ireduce(context.pointer_type, val)
+                } else {
+                    val
+                };
+                CodegenValue::Value(inst)
+            }
+        },
 
-                    context.builder.ins().band(left, right)
-                }
-
-                LMIRIntBinOp::LOR => {
-                    let left = context
-                        .builder
-                        .ins()
-                        .icmp_imm_s(ir::condcodes::IntCC::Equal, left, 0);
-                    let right =
-                        context
-                            .builder
-                            .ins()
-                            .icmp_imm_s(ir::condcodes::IntCC::Equal, right, 0);
-
-                    context.builder.ins().bor(left, right)
-                }
-
-                LMIRIntBinOp::EQ => {
-                    context
-                        .builder
-                        .ins()
-                        .icmp(ir::condcodes::IntCC::Equal, left, right)
-                }
-                LMIRIntBinOp::NE => {
-                    context
-                        .builder
-                        .ins()
-                        .icmp(ir::condcodes::IntCC::NotEqual, left, right)
-                }
-
-                LMIRIntBinOp::ILT => {
-                    context
-                        .builder
-                        .ins()
-                        .icmp(ir::condcodes::IntCC::SignedLessThan, left, right)
-                }
-                LMIRIntBinOp::IGT => {
-                    context
-                        .builder
-                        .ins()
-                        .icmp(ir::condcodes::IntCC::SignedGreaterThan, left, right)
-                }
-                LMIRIntBinOp::ILE => context.builder.ins().icmp(
-                    ir::condcodes::IntCC::SignedLessThanOrEqual,
-                    left,
-                    right,
-                ),
-                LMIRIntBinOp::IGE => context.builder.ins().icmp(
-                    ir::condcodes::IntCC::SignedGreaterThanOrEqual,
-                    left,
-                    right,
-                ),
-
-                LMIRIntBinOp::ULT => {
-                    context
-                        .builder
-                        .ins()
-                        .icmp(ir::condcodes::IntCC::UnsignedLessThan, left, right)
-                }
-                LMIRIntBinOp::UGT => context.builder.ins().icmp(
-                    ir::condcodes::IntCC::UnsignedGreaterThan,
-                    left,
-                    right,
-                ),
-                LMIRIntBinOp::ULE => context.builder.ins().icmp(
-                    ir::condcodes::IntCC::UnsignedLessThanOrEqual,
-                    left,
-                    right,
-                ),
-                LMIRIntBinOp::UGE => context.builder.ins().icmp(
-                    ir::condcodes::IntCC::UnsignedGreaterThanOrEqual,
-                    left,
-                    right,
-                ),
-            };
-
-            CodegenValue::Value(inst)
-        }
-
-        LMIRInstructionKind::IntegerUnOp { op, value } => {
-            let val = context.get_value(value)?;
-
-            let inst = match op {
-                LMIRIntUnOp::NEG => context.builder.ins().ineg(val.as_value()),
-                LMIRIntUnOp::BNOT => context.builder.ins().bnot(val.as_value()),
-                LMIRIntUnOp::LNOT => {
-                    context
-                        .builder
-                        .ins()
-                        .icmp_imm_s(ir::condcodes::IntCC::Equal, val.as_value(), 0)
-                }
-            };
-
-            CodegenValue::Value(inst)
-        }
-
-        LMIRInstructionKind::FloatUnOp { value, op } => {
-            let val = context.get_value(value)?;
-            let _ty = &instruction.value_type;
-
-            match op {
-                LMIRFloatUnOp::NEG => {
-                    CodegenValue::Value(context.builder.ins().fneg(val.as_value()))
+        LMIRInstructionKind::Float(op) => match op {
+            FloatIntrinsic::Unary { op, value } => {
+                let val = context.get_value(value)?.as_value();
+                match op {
+                    FloatUnOp::FLOAT_NEG => CodegenValue::Value(context.builder.ins().fneg(val)),
                 }
             }
-        }
+            FloatIntrinsic::Binary { op, lhs, rhs } => {
+                let left = context.get_value(lhs)?.as_value();
+                let right = context.get_value(rhs)?.as_value();
+                let inst = match op {
+                    FloatBinOp::FLOAT_ADD => context.builder.ins().fadd(left, right),
+                    FloatBinOp::FLOAT_SUB => context.builder.ins().fsub(left, right),
+                    FloatBinOp::FLOAT_MUL => context.builder.ins().fmul(left, right),
+                    FloatBinOp::FLOAT_DIV => context.builder.ins().fdiv(left, right),
+                    FloatBinOp::FLOAT_EQ => {
+                        context
+                            .builder
+                            .ins()
+                            .fcmp(FloatCC::Equal, left, right)
+                    }
+                    FloatBinOp::FLOAT_NEQ => {
+                        context
+                            .builder
+                            .ins()
+                            .fcmp(FloatCC::NotEqual, left, right)
+                    }
+                    FloatBinOp::FLOAT_LT => {
+                        context
+                            .builder
+                            .ins()
+                            .fcmp(FloatCC::LessThan, left, right)
+                    }
+                    FloatBinOp::FLOAT_LE => context.builder.ins().fcmp(
+                        FloatCC::LessThanOrEqual,
+                        left,
+                        right,
+                    ),
+                    FloatBinOp::FLOAT_GT => context.builder.ins().fcmp(
+                        FloatCC::GreaterThan,
+                        left,
+                        right,
+                    ),
+                    FloatBinOp::FLOAT_GEQ => context.builder.ins().fcmp(
+                        FloatCC::GreaterThanOrEqual,
+                        left,
+                        right,
+                    ),
+                };
+                CodegenValue::Value(inst)
+            }
+            FloatIntrinsic::Cast { value } => {
+                let val = context.get_value(value)?.as_value();
+                let target_type = get_cranelift_type(&instruction.value_type)?;
+                let val_type = context.builder.func.dfg.value_type(val);
+                let inst = if val_type.bits() < target_type.bits() {
+                    context.builder.ins().fpromote(target_type, val)
+                } else if val_type.bits() > target_type.bits() {
+                    context.builder.ins().fdemote(target_type, val)
+                } else {
+                    val
+                };
+                CodegenValue::Value(inst)
+            }
+            FloatIntrinsic::ToInt { value, signed } => {
+                let val = context.get_value(value)?.as_value();
+                let target_type = get_cranelift_type(&instruction.value_type)?;
+                let inst = if *signed {
+                    context.builder.ins().fcvt_to_sint(target_type, val)
+                } else {
+                    context.builder.ins().fcvt_to_uint(target_type, val)
+                };
+                CodegenValue::Value(inst)
+            }
+        },
 
-        LMIRInstructionKind::FloatBinOp { left, right, op } => {
-            let left = context.get_value(left)?.as_value();
-            let right = context.get_value(right)?.as_value();
-
-            CodegenValue::Value(match op {
-                LMIRFloatBinOp::ADD => context.builder.ins().fadd(left, right),
-                LMIRFloatBinOp::SUB => context.builder.ins().fsub(left, right),
-                LMIRFloatBinOp::FMUL => context.builder.ins().fmul(left, right),
-                LMIRFloatBinOp::FDIV => context.builder.ins().fdiv(left, right),
-
-                LMIRFloatBinOp::EQ => {
-                    context
-                        .builder
-                        .ins()
-                        .fcmp(ir::condcodes::FloatCC::Equal, left, right)
-                }
-                LMIRFloatBinOp::NEQ => {
-                    context
-                        .builder
-                        .ins()
-                        .fcmp(ir::condcodes::FloatCC::NotEqual, left, right)
-                }
-                LMIRFloatBinOp::FLT => {
-                    context
-                        .builder
-                        .ins()
-                        .fcmp(ir::condcodes::FloatCC::LessThan, left, right)
-                }
-                LMIRFloatBinOp::FLE => {
-                    context
-                        .builder
-                        .ins()
-                        .fcmp(ir::condcodes::FloatCC::LessThanOrEqual, left, right)
-                }
-                LMIRFloatBinOp::FGT => {
-                    context
-                        .builder
-                        .ins()
-                        .fcmp(ir::condcodes::FloatCC::GreaterThan, left, right)
-                }
-                LMIRFloatBinOp::FGE => context.builder.ins().fcmp(
-                    ir::condcodes::FloatCC::GreaterThanOrEqual,
-                    left,
-                    right,
-                ),
-            })
+        LMIRInstructionKind::BitCast { value } => {
+            let value = context.get_value(value)?.as_value();
+            let value_type = context.builder.func.dfg.value_type(value);
+            let target_type = get_cranelift_type(&instruction.value_type)?;
+            if value_type != target_type {
+                unreachable!(
+                    "bitcast between distinct Cranelift types ({value_type} -> {target_type}); \
+                     integer <-> float bitcasts are never produced by the typechecker"
+                );
+            }
+            CodegenValue::Value(value)
         }
 
         LMIRInstructionKind::Branch {
@@ -685,166 +663,6 @@ pub(crate) fn codegen_instruction(
             CodegenValue::Null
         }
 
-        LMIRInstructionKind::Coercion {
-            coercion_type: LMIRCoercionType::ZExtend,
-            value,
-        } => {
-            let val = context.get_value(value)?.as_value();
-            let ty = &instruction.value_type;
-            let cranelift_type = get_cranelift_type(ty)?;
-
-            let val_type = context.builder.func.dfg.value_type(val);
-
-            if val_type == cranelift_type {
-                CodegenValue::Value(val)
-            } else {
-                CodegenValue::Value(context.builder.ins().uextend(cranelift_type, val))
-            }
-        }
-
-        LMIRInstructionKind::Coercion {
-            coercion_type: LMIRCoercionType::SExtend,
-            value,
-        } => {
-            let val = context.get_value(value)?.as_value();
-
-            let ty = &instruction.value_type;
-            let cranelift_type = get_cranelift_type(ty)?;
-
-            let val_type = context.builder.func.dfg.value_type(val);
-
-            if val_type == cranelift_type {
-                CodegenValue::Value(val)
-            } else {
-                CodegenValue::Value(context.builder.ins().sextend(cranelift_type, val))
-            }
-        }
-
-        LMIRInstructionKind::Coercion {
-            coercion_type: LMIRCoercionType::Trunc,
-            value,
-        } => {
-            let val = context.get_value(value)?;
-            let ty = &instruction.value_type;
-
-            let value = val.as_value();
-            let cranelift_type = get_cranelift_type(ty)?;
-            let value_type = context.builder.func.dfg.value_type(value);
-
-            if value_type == cranelift_type {
-                CodegenValue::Value(value)
-            } else {
-                CodegenValue::Value(
-                    context
-                        .builder
-                        .ins()
-                        .ireduce(cranelift_type, val.as_value()),
-                )
-            }
-        }
-
-        LMIRInstructionKind::Coercion {
-            coercion_type: LMIRCoercionType::BitCast,
-            value,
-        } => {
-            // Pointers and same-width integers share a Cranelift type, so every bitcast the
-            // typechecker produces (pointer -> pointer, integer signedness changes) is a no-op
-            let value = context.get_value(value)?.as_value();
-            let value_type = context.builder.func.dfg.value_type(value);
-            let target_type = get_cranelift_type(&instruction.value_type)?;
-
-            if value_type != target_type {
-                unreachable!(
-                    "bitcast between distinct Cranelift types ({value_type} -> {target_type}); \
-                     integer <-> float bitcasts are never produced by the typechecker"
-                );
-            }
-
-            CodegenValue::Value(value)
-        }
-
-        LMIRInstructionKind::Coercion {
-            coercion_type: LMIRCoercionType::FloatCast { .. },
-            value,
-        } => {
-            let val = context.get_value(value)?;
-            let to_type = &instruction.value_type;
-            let cranelift_type = get_cranelift_type(to_type)?;
-
-            match &to_type.kind {
-                LMIRTypeKind::Float(LMIRFloatType::F32) => CodegenValue::Value(
-                    context
-                        .builder
-                        .ins()
-                        .fdemote(cranelift_type, val.as_value()),
-                ),
-                LMIRTypeKind::Float(LMIRFloatType::F64) => CodegenValue::Value(
-                    context
-                        .builder
-                        .ins()
-                        .fpromote(cranelift_type, val.as_value()),
-                ),
-                _ => unreachable!("Invalid type for float cast"),
-            }
-        }
-
-        LMIRInstructionKind::Coercion {
-            coercion_type:
-                LMIRCoercionType::FloatToInt {
-                    from,
-                    sextend: signed,
-                },
-            value,
-        } => {
-            let val = context.get_value(value)?.as_value();
-            let ty = &instruction.value_type;
-
-            let to_cl_type = get_cranelift_type(ty)?;
-
-            let LMIRTypeKind::Integer(itype) = &ty.kind else {
-                panic!("Invalid type for float to int conversion")
-            };
-
-            let ival = if *signed {
-                context.builder.ins().fcvt_to_sint(to_cl_type, val)
-            } else {
-                context.builder.ins().fcvt_to_uint(to_cl_type, val)
-            };
-
-            let float_bytes = from.bytes();
-            let int_bytes = itype.bytes();
-
-            let val = if float_bytes > int_bytes
-                && context.builder.func.dfg.value_type(ival) != to_cl_type
-            {
-                context.builder.ins().ireduce(to_cl_type, ival)
-            } else if float_bytes < int_bytes && *signed {
-                context.builder.ins().sextend(to_cl_type, ival)
-            } else if float_bytes < int_bytes {
-                context.builder.ins().uextend(to_cl_type, ival)
-            } else {
-                ival
-            };
-
-            CodegenValue::Value(val)
-        }
-
-        LMIRInstructionKind::Coercion {
-            coercion_type: LMIRCoercionType::IntToFloat { sextend, .. },
-            value,
-        } => {
-            let val = context.get_value(value)?.as_value();
-            let ty = &instruction.value_type;
-
-            let to_cl_type = get_cranelift_type(ty)?;
-
-            CodegenValue::Value(if *sextend {
-                context.builder.ins().fcvt_from_sint(to_cl_type, val)
-            } else {
-                context.builder.ins().fcvt_from_uint(to_cl_type, val)
-            })
-        }
-
         LMIRInstructionKind::JumpTable {
             value,
             targets,
@@ -949,7 +767,7 @@ fn emit_volatile_memcpy(
     let cond = context
         .builder
         .ins()
-        .icmp(ir::condcodes::IntCC::UnsignedLessThan, idx, size);
+        .icmp(IntCC::UnsignedLessThan, idx, size);
     context.builder.ins().brif(cond, body, &[], done, &[]);
 
     context.builder.switch_to_block(body);
@@ -989,7 +807,7 @@ fn emit_volatile_memset(
     let cond = context
         .builder
         .ins()
-        .icmp(ir::condcodes::IntCC::UnsignedLessThan, idx, size);
+        .icmp(IntCC::UnsignedLessThan, idx, size);
     context.builder.ins().brif(cond, body, &[], done, &[]);
 
     context.builder.switch_to_block(body);

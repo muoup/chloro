@@ -1,6 +1,8 @@
 use crate::lowering::memory;
 use chl_lmir::types::{LMIRIntegerType, LMIRType, LMIRTypeKind};
-use chl_lmir::{LMIRCoercionType, LMIRInstructionKind, LMIRIntBinOp, LMIRIntUnOp, LMIRValue};
+use chl_lmir::{
+    IntBinOp, IntUnOp, LMIRInstructionKind, LMIRIntIntrinsic, LMIRValue,
+};
 use chl_mir::ty::interface::MTRegistry;
 use chl_mir::ty::layout::{calculate_field_layout, calculate_type_layout};
 use chl_mir::immediate::{MIRAddressable, MIRImmediate};
@@ -68,20 +70,14 @@ pub(super) fn lower_immediate(
                 LMIRTypeKind::Float(convert_float_type(*ty)),
             ),
         },
-        MIRImmediate::Nullptr { ty } => {
-            let from = LMIRIntegerType::I64;
-            memory::temp(
-                context,
-                LMIRInstructionKind::Coercion {
-                    value: context.integer(0, from),
-                    coercion_type: LMIRCoercionType::IntToPtr {
-                        from,
-                        sextend: false,
-                    },
-                },
-                context.ty(*ty),
-            )
-        }
+        MIRImmediate::Nullptr { ty } => memory::temp(
+            context,
+            LMIRInstructionKind::Int(LMIRIntIntrinsic::ToPtr {
+                value: context.integer(0, LMIRIntegerType::I64),
+                sign_extend: false,
+            }),
+            context.ty(*ty),
+        ),
         MIRImmediate::Address { base, offset } => {
             let base = match base {
                 MIRAddressable::Global(id) => LMIRValue::Global(context.global.global_indices[id]),
@@ -285,7 +281,7 @@ pub(super) fn read_bitfield(
         let shift_amount = context.integer(bitfield.bit_offset as i128, word);
         integer_binop(
             context,
-            LMIRIntBinOp::LSHR,
+            IntBinOp::INT_LRSHIFT,
             storage,
             shift_amount,
             word_type.clone(),
@@ -293,7 +289,7 @@ pub(super) fn read_bitfield(
     };
     let value = if bitfield.bit_width < word_bits {
         let mask = bit_mask(context, word, bitfield.bit_width);
-        integer_binop(context, LMIRIntBinOp::BAND, value, mask, word_type.clone())
+        integer_binop(context, IntBinOp::INT_BAND, value, mask, word_type.clone())
     } else {
         value
     };
@@ -301,12 +297,12 @@ pub(super) fn read_bitfield(
         let shift_amount = context.integer((word_bits - bitfield.bit_width) as i128, word);
         let value = integer_binop(
             context,
-            LMIRIntBinOp::SHL,
+            IntBinOp::INT_LSHIFT,
             value,
             shift_amount.clone(),
             word_type.clone(),
         );
-        integer_binop(context, LMIRIntBinOp::ASHR, value, shift_amount, word_type)
+        integer_binop(context, IntBinOp::INT_ARSHIFT, value, shift_amount, word_type)
     } else {
         value
     };
@@ -316,10 +312,10 @@ pub(super) fn read_bitfield(
     let storage_type = context.ty(storage_ty);
     memory::temp(
         context,
-        LMIRInstructionKind::Coercion {
+        LMIRInstructionKind::Int(LMIRIntIntrinsic::Cast {
             value,
-            coercion_type: LMIRCoercionType::Trunc,
-        },
+            sign_extend: false,
+        }),
         storage_type,
     )
 }
@@ -343,17 +339,17 @@ pub(super) fn write_bitfield(
     } else {
         memory::temp(
             context,
-            LMIRInstructionKind::Coercion {
+            LMIRInstructionKind::Int(LMIRIntIntrinsic::Cast {
                 value,
-                coercion_type: LMIRCoercionType::ZExtend,
-            },
+                sign_extend: false,
+            }),
             word_type.clone(),
         )
     };
     let field_mask = bit_mask(context, word, bit_width);
     let value = integer_binop(
         context,
-        LMIRIntBinOp::BAND,
+        IntBinOp::INT_BAND,
         value,
         field_mask.clone(),
         word_type.clone(),
@@ -365,14 +361,14 @@ pub(super) fn write_bitfield(
         (
             integer_binop(
                 context,
-                LMIRIntBinOp::SHL,
+                IntBinOp::INT_LSHIFT,
                 value,
                 shift_amount.clone(),
                 word_type.clone(),
             ),
             integer_binop(
                 context,
-                LMIRIntBinOp::SHL,
+                IntBinOp::INT_LSHIFT,
                 field_mask,
                 shift_amount,
                 word_type.clone(),
@@ -381,10 +377,10 @@ pub(super) fn write_bitfield(
     };
     let field_mask = memory::temp(
         context,
-        LMIRInstructionKind::IntegerUnOp {
-            op: LMIRIntUnOp::BNOT,
+        LMIRInstructionKind::Int(LMIRIntIntrinsic::Unary {
+            op: IntUnOp::INT_BNOT,
             value: field_mask,
-        },
+        }),
         word_type.clone(),
     );
     let volatile = context.is_volatile(storage_ty);
@@ -399,14 +395,14 @@ pub(super) fn write_bitfield(
     );
     let preserved = integer_binop(
         context,
-        LMIRIntBinOp::BAND,
+        IntBinOp::INT_BAND,
         storage,
         field_mask,
         word_type.clone(),
     );
     let value = integer_binop(
         context,
-        LMIRIntBinOp::BOR,
+        IntBinOp::INT_BOR,
         preserved,
         shifted_value,
         word_type.clone(),
@@ -459,7 +455,7 @@ fn bit_mask(
         LMIRType::with_implicit_abi(context.types().architecture(), LMIRTypeKind::Integer(word));
     integer_binop(
         context,
-        LMIRIntBinOp::LSHR,
+        IntBinOp::INT_LRSHIFT,
         all_ones,
         shift_amount,
         word_type,
@@ -468,14 +464,14 @@ fn bit_mask(
 
 fn integer_binop(
     context: &mut FunctionContext<'_, '_>,
-    op: LMIRIntBinOp,
-    left: LMIRValue,
-    right: LMIRValue,
+    op: IntBinOp,
+    lhs: LMIRValue,
+    rhs: LMIRValue,
     ty: LMIRType,
 ) -> LMIRValue {
     memory::temp(
         context,
-        LMIRInstructionKind::IntegerBinOp { op, left, right },
+        LMIRInstructionKind::Int(LMIRIntIntrinsic::Binary { op, lhs, rhs }),
         ty,
     )
 }

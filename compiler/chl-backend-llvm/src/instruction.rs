@@ -8,7 +8,7 @@ use std::cell::Cell;
 
 use crate::log::LLVMResult;
 use crate::{CodegenValue, FunctionState, GlobalState};
-use chl_lmir::{LMIRCoercionType, LMIRInstruction, LMIRInstructionKind};
+use chl_lmir::{LMIRInstruction, LMIRInstructionKind};
 
 thread_local! {
     // Modules are compiled single-threaded, but multiple modules can be compiled
@@ -99,94 +99,30 @@ pub(crate) fn generate_instruction<'a, 'b>(
         LMIRInstructionKind::VaArg { list, ty } => {
             variadic::generate_va_arg(global_state, function_state, list, ty)
         }
-        LMIRInstructionKind::Coercion {
-            value,
-            coercion_type,
-        } => match coercion_type {
-            LMIRCoercionType::BitCast => operations::generate_bit_cast(
-                global_state,
-                function_state,
-                value,
-                &instruction.value_type,
-            ),
-            LMIRCoercionType::IntToPtr { .. } => {
-                operations::generate_int_to_ptr(global_state, function_state, value)
-            }
-            LMIRCoercionType::ZExtend => operations::generate_zextend(
-                global_state,
-                function_state,
-                value,
-                &instruction.value_type,
-            ),
-            LMIRCoercionType::SExtend => operations::generate_sextend(
-                global_state,
-                function_state,
-                value,
-                &instruction.value_type,
-            ),
-            LMIRCoercionType::Trunc => operations::generate_trunc(
-                global_state,
-                function_state,
-                value,
-                &instruction.value_type,
-            ),
-            LMIRCoercionType::IntToFloat { sextend, .. } => {
-                operations::generate_int_to_float(
-                    global_state,
-                    function_state,
-                    value,
-                    &instruction.value_type,
-                    *sextend,
-                )
-            }
-            LMIRCoercionType::FloatToInt { sextend, .. } => {
-                operations::generate_float_to_int(
-                    global_state,
-                    function_state,
-                    value,
-                    &instruction.value_type,
-                    *sextend,
-                )
-            }
-            LMIRCoercionType::PtrToInt => operations::generate_ptr_to_int(
-                global_state,
-                function_state,
-                value,
-                &instruction.value_type,
-            ),
-            LMIRCoercionType::FloatCast { .. } => operations::generate_float_cast(
-                global_state,
-                function_state,
-                value,
-                &instruction.value_type,
-            ),
-        },
-        LMIRInstructionKind::PointerBinOp {
-            left,
-            type_size,
-            right,
-            op,
-            ..
-        } => operations::generate_pointer_binop(
+        LMIRInstructionKind::BitCast { value } => operations::generate_bit_cast(
             global_state,
             function_state,
-            left,
-            right,
-            *type_size,
-            *op,
+            value,
+            &instruction.value_type,
         ),
-        LMIRInstructionKind::IntegerBinOp { left, right, op } => {
-            operations::generate_integer_binop(global_state, function_state, left, right, *op)
-        }
-        LMIRInstructionKind::IntegerUnOp { value, op } => {
-            operations::generate_integer_unop(function_state, value, *op)
-        }
-        LMIRInstructionKind::FloatBinOp { left, right, op } => {
-            operations::generate_float_binop(function_state, left, right, *op)
-        }
-        LMIRInstructionKind::FloatUnOp { value, op } => {
-            operations::generate_float_unop(function_state, value, *op)
-        }
+        LMIRInstructionKind::Int(op) => operations::generate_int_intrinsic(
+            global_state,
+            function_state,
+            op,
+            &instruction.value_type,
+        ),
+        LMIRInstructionKind::Float(op) => operations::generate_float_intrinsic(
+            global_state,
+            function_state,
+            op,
+            &instruction.value_type,
+        ),
+        LMIRInstructionKind::Pointer(op) => operations::generate_ptr_intrinsic(
+            global_state,
+            function_state,
+            op,
+            &instruction.value_type,
+        ),
         LMIRInstructionKind::Branch {
             condition,
             true_target,

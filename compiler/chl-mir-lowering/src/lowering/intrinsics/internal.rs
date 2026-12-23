@@ -1,10 +1,10 @@
 use crate::lowering::memory;
-use chl_lmir::{LMIRCoercionType, LMIRInstructionKind, LMIRValue};
+use chl_lmir::{LMIRInstructionKind, LMIRValue};
 use chl_mir::{MIRInternalIntrinsic, MIRVAIntrinsic};
 use chl_tokens::TokenRange;
 
 use crate::context::FunctionContext;
-use crate::lowering::values::{global_address, read, write_target};
+use crate::lowering::values::{read, write_target};
 
 use super::output;
 
@@ -30,32 +30,9 @@ pub(super) fn lower(
         I::PlaceAddress { out, place } => {
             write_target(context, out, context.places[place].clone(), None);
         }
-        I::GlobalAddress { out, global } => {
-            let address = global_address(context, *global);
-            write_target(context, out, address, None);
-        }
-        I::ReferenceAddress { out, reference } => {
-            let address = read(context, reference);
-            write_target(context, out, address, None);
-        }
-        I::ArrayAddress { out, array } => {
-            let address = read(context, array);
-            write_target(context, out, address, None);
-        }
-        I::StringAddress { out, string } => {
-            let address = LMIRValue::Global(context.global.string(string));
-            write_target(context, out, address, None);
-        }
         I::Bitcast { out, value, .. } => {
             let value = read(context, value);
-            output(
-                context,
-                out,
-                LMIRInstructionKind::Coercion {
-                    value,
-                    coercion_type: LMIRCoercionType::BitCast,
-                },
-            );
+            output(context, out, LMIRInstructionKind::BitCast { value });
         }
         I::Assume { condition } => {
             let condition = read(context, condition);

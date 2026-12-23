@@ -1,4 +1,4 @@
-use crate::types::{LMIRFloatType, LMIRIntegerType, LMIRType, TypeSize};
+use crate::types::{LMIRFloatType, LMIRIntegerType, LMIRType};
 use chl_compile_config::ArchitectureConfig;
 use chl_util::{identifier::CHLIdent, unsafe_float::FloatWrapper};
 use std::collections::BTreeMap;
@@ -334,40 +334,13 @@ pub enum LMIRInstructionKind {
         volatile: bool,
     },
 
-    Coercion {
-        value: LMIRValue,
-        coercion_type: LMIRCoercionType,
-    },
-
-    PointerBinOp {
-        op: LMIRPtrBinOp,
-        ptr_type: LMIRType,
-        type_size: TypeSize,
-        left: LMIRValue,
-        right: LMIRValue,
-    },
-
-    IntegerBinOp {
-        op: LMIRIntBinOp,
-        left: LMIRValue,
-        right: LMIRValue,
-    },
-
-    IntegerUnOp {
-        op: LMIRIntUnOp,
+    BitCast {
         value: LMIRValue,
     },
 
-    FloatBinOp {
-        op: LMIRFloatBinOp,
-        left: LMIRValue,
-        right: LMIRValue,
-    },
-
-    FloatUnOp {
-        op: LMIRFloatUnOp,
-        value: LMIRValue,
-    },
+    Int(LMIRIntIntrinsic),
+    Float(LMIRFloatIntrinsic),
+    Pointer(LMIRPtrIntrinsic),
 
     DirectCall {
         func: CHLIdent,
@@ -452,102 +425,11 @@ impl LMIRInstructionKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LMIRPtrBinOp {
-    ADD,
-    SUB,
-    /// Pointer minus pointer, yielding a pointer-sized signed integer counted in
-    /// elements of `type_size` bytes.
-    DIFF,
+pub use chl_mir::{
+    FloatBinOp, FloatIntrinsic, FloatUnOp, IntBinOp, IntIntrinsic, IntUnOp, PtrCmpOp,
+    PtrIntrinsic, StridedPtrOp,
+};
 
-    EQ,
-    NE,
-    LT,
-    GT,
-    LE,
-    GE,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LMIRIntBinOp {
-    ADD,
-    SUB,
-    IMUL,
-    MUL,
-    IDIV,
-    UDIV,
-    IREM,
-    UREM,
-
-    ASHR,
-    LSHR,
-    SHL,
-
-    BAND,
-    BOR,
-    BXOR,
-    LAND,
-    LOR,
-
-    EQ,
-    NE,
-    ILT,
-    IGT,
-    ULT,
-    UGT,
-    ILE,
-    IGE,
-    ULE,
-    UGE,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LMIRIntUnOp {
-    BNOT,
-    LNOT,
-    NEG,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LMIRFloatBinOp {
-    ADD,
-    SUB,
-    FMUL,
-    FDIV,
-
-    EQ,
-    NEQ,
-    FLT,
-    FLE,
-    FGT,
-    FGE,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LMIRFloatUnOp {
-    NEG,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LMIRCoercionType {
-    ZExtend,
-    SExtend,
-    Trunc,
-    FloatCast {
-        from: LMIRFloatType,
-    },
-    IntToPtr {
-        from: LMIRIntegerType,
-        sextend: bool,
-    },
-    IntToFloat {
-        from: LMIRIntegerType,
-        sextend: bool,
-    },
-    FloatToInt {
-        from: LMIRFloatType,
-        sextend: bool,
-    },
-    PtrToInt,
-    BitCast,
-}
+pub type LMIRIntIntrinsic = IntIntrinsic<LMIRValue>;
+pub type LMIRFloatIntrinsic = FloatIntrinsic<LMIRValue>;
+pub type LMIRPtrIntrinsic = PtrIntrinsic<LMIRValue>;

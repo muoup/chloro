@@ -9,17 +9,17 @@ use crate::{
             MIRStoreBitfield,
         },
         intrinsic::{
-            MIRAggregateIntrinsic, MIRFloatIntrinsic, MIRIntIntrinsic, MIRInternalIntrinsic,
-            MIRIntrinsic, MIRPtrIntrinsic, MIRVAIntrinsic,
+            FloatIntrinsic, IntIntrinsic, MIRAggregateIntrinsic, MIRFloatIntrinsic,
+            MIRIntIntrinsic, MIRInternalIntrinsic, MIRIntrinsic, MIRPtrIntrinsic, MIRVAIntrinsic,
+            PtrIntrinsic,
         },
     },
     immediate::{MIRAddressable, MIRImmediate},
     ty::{
-        MIRBitfieldAccess, MIRField, MIRFloatType, MIRIntType, MIRTypeID, MIRTypeKind,
-        MIRUndefined, interface::MTRegistry,
+        MIRBitfieldAccess, MIRField, MIRTypeID, MIRTypeKind, MIRUndefined, interface::MTRegistry,
     },
     unit::{
-        MIRGlobalID, MIRGlobalState, MIRGlobalVariable, MIRUnit,
+        MIRGlobalState, MIRGlobalVariable, MIRUnit,
         body::MIRBody,
         function::{MIRFnSignature, MIRFunction},
     },
@@ -153,7 +153,13 @@ impl Display for MIRDisplay<'_> {
             if i.index() != 0 {
                 f.write_str("\n")?;
             }
-            write_function(f, self.unit, function, &mut types)?;
+            MIRPrinter {
+                f,
+                unit: self.unit,
+                function,
+                types: &mut types,
+            }
+            .write_function()?;
         }
 
         Ok(())
@@ -198,8 +204,8 @@ impl<'a, T: MTRegistry + Sized> TypePrinter<'a, T> {
     fn write_kind(&mut self, f: &mut Formatter<'_>, kind: &MIRTypeKind) -> fmt::Result {
         match kind {
             MIRTypeKind::Void => f.write_str("void"),
-            MIRTypeKind::Integer { ty } => write!(f, "i{}", integer_width(*ty)),
-            MIRTypeKind::Float { ty } => write!(f, "f{}", float_width(*ty)),
+            MIRTypeKind::Integer { ty } => write!(f, "i{}", ty.bits()),
+            MIRTypeKind::Float { ty } => write!(f, "f{}", ty.bytes() * 8),
             MIRTypeKind::Str => f.write_str("str"),
             MIRTypeKind::PointerTo { inner } => {
                 f.write_str("*")?;
@@ -285,26 +291,6 @@ impl<'a, T: MTRegistry + Sized> TypePrinter<'a, T> {
         }
         Ok(())
     }
-
-    #[allow(dead_code)]
-    fn write_member_name(
-        &self,
-        f: &mut Formatter<'_>,
-        aggregate_type: MIRTypeID,
-        index: usize,
-        prefix: &str,
-    ) -> fmt::Result {
-        if let Some(name) = self
-            .registry
-            .definition(aggregate_type)
-            .and_then(|definition| aggregate_fields(definition.kind()))
-            .and_then(|fields| fields.get(index))
-            .and_then(MIRField::name)
-        {
-            return f.write_str(name);
-        }
-        write!(f, "{prefix}_{index}")
-    }
 }
 
 fn is_aggregate(kind: &MIRTypeKind) -> bool {
@@ -314,18 +300,6 @@ fn is_aggregate(kind: &MIRTypeKind) -> bool {
             | MIRTypeKind::Union { .. }
             | MIRTypeKind::TaggedUnion { .. }
     )
-}
-
-#[allow(dead_code)]
-fn aggregate_fields(kind: &MIRTypeKind) -> Option<&[MIRField]> {
-    match kind {
-        MIRTypeKind::Structured { fields, .. }
-        | MIRTypeKind::Union {
-            variants: fields, ..
-        }
-        | MIRTypeKind::TaggedUnion { variants: fields } => Some(fields),
-        _ => None,
-    }
 }
 
 fn write_global<T: MTRegistry>(
@@ -357,1019 +331,515 @@ fn write_global<T: MTRegistry>(
     writeln!(f)
 }
 
-fn write_function<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    types: &mut TypePrinter<'_, T>,
-) -> fmt::Result {
-    write!(f, "fn @{}(", function.prototype().display_name())?;
-    for (index, parameter) in function.prototype().signature.params().iter().enumerate() {
-        if index != 0 {
-            f.write_str(", ")?;
+struct MIRPrinter<'a, 'b, 'c, T: MTRegistry> {
+    f: &'a mut Formatter<'b>,
+    unit: &'c MIRUnit,
+    function: &'c MIRFunction,
+    types: &'a mut TypePrinter<'c, T>,
+}
+
+impl<T: MTRegistry> MIRPrinter<'_, '_, '_, T> {
+    fn write_function(&mut self) -> fmt::Result {
+        write!(self.f, "fn @{}(", self.function.prototype().display_name())?;
+        for (index, parameter) in self
+            .function
+            .prototype()
+            .signature
+            .params()
+            .iter()
+            .enumerate()
+        {
+            if index != 0 {
+                self.f.write_str(", ")?;
+            }
+            if let Some(name) = parameter.name() {
+                write!(self.f, "%{name}: ")?;
+            } else {
+                write!(self.f, "%arg{index}: ")?;
+            }
+            self.types.write(self.f, parameter.ty())?;
         }
-        if let Some(name) = parameter.name() {
-            write!(f, "%{name}: ")?;
+        if self.function.prototype().signature.variadic() {
+            if !self.function.prototype().signature.params().is_empty() {
+                self.f.write_str(", ")?;
+            }
+            self.f.write_str("...")?;
+        }
+        self.f.write_str(") -> ")?;
+        self.types
+            .write(self.f, self.function.prototype().signature.return_type())?;
+        write!(self.f, " /* {} */", self.function.prototype().symbol_name)?;
+
+        match self.function.body() {
+            Some(body) => self.write_body(body),
+            None => self.f.write_str(";"),
+        }
+    }
+
+    fn write_body(&mut self, body: &MIRBody) -> fmt::Result {
+        self.f.write_str(" {\n")?;
+        for (id, place) in body.places() {
+            self.f.write_str("    let ")?;
+            self.write_place_name(id)?;
+            self.f.write_str(": ")?;
+            if place.nodrop() {
+                self.f.write_str("@nodrop ")?;
+            }
+            self.types.write(self.f, place.ty())?;
+            self.f.write_str(";\n")?;
+        }
+        for (_, block) in body.blocks() {
+            self.write_block(block)?;
+        }
+        self.f.write_str("}")
+    }
+
+    fn write_block(&mut self, block: &MIRBasicBlock) -> fmt::Result {
+        write!(self.f, "    {}", block.id())?;
+        if let Some(name) = &block.debug_name() {
+            write!(self.f, " /* {name} */")?;
+        }
+        self.f.write_str(":\n")?;
+        for instruction in block.instructions() {
+            self.f.write_str("        ")?;
+            self.write_instruction(instruction)?;
+            self.f.write_str(";\n")?;
+        }
+        Ok(())
+    }
+
+    fn write_instruction(&mut self, instruction: &MIRInstruction) -> fmt::Result {
+        match &instruction.kind {
+            MIRInstructionKind::RequireLive { place } => {
+                self.f.write_str("require_live ")?;
+                self.write_place_name(*place)
+            }
+            MIRInstructionKind::Initialize { place } => {
+                self.f.write_str("initialize ")?;
+                self.write_place_name(*place)
+            }
+            MIRInstructionKind::Invalidate { place, kind } => {
+                self.f.write_str(match kind {
+                    MIRInvalidationKind::Leak => "leak ",
+                    MIRInvalidationKind::Move => "move ",
+                    MIRInvalidationKind::Drop => "drop ",
+                })?;
+                self.write_place_name(*place)
+            }
+            MIRInstructionKind::Lift {
+                out,
+                source,
+                origin,
+            } => {
+                self.write_definition(&MIRTarget::Register(*out))?;
+                self.f.write_str("lift ")?;
+                self.write_target(source)?;
+                self.f.write_str(" from ")?;
+                self.write_bindable(origin)
+            }
+            MIRInstructionKind::BindLifetime { bind, bind_to: to } => {
+                self.f.write_str("bind ")?;
+                self.write_bindable(bind)?;
+                self.f.write_str(" to ")?;
+                self.write_place_name(*to)
+            }
+            MIRInstructionKind::Store {
+                target,
+                value,
+                bitfield,
+                ..
+            } => {
+                if let Some(MIRStoreBitfield::Target(access)) = bitfield {
+                    self.write_target(target)?;
+                    self.write_bitfield_access(access)?;
+                    self.f.write_str(" = ")?;
+                } else {
+                    self.write_definition(target)?;
+                }
+                self.write_value(value)?;
+                if let Some(MIRStoreBitfield::Source(access)) = bitfield {
+                    self.write_bitfield_access(access)?;
+                }
+                Ok(())
+            }
+            MIRInstructionKind::Call { out, callee, args } => {
+                if let Some(out) = out {
+                    self.write_definition(&MIRTarget::Register(*out))?;
+                }
+                self.write_value(callee)?;
+                self.f.write_str("(")?;
+                self.write_values(args)?;
+                self.f.write_str(")")
+            }
+            MIRInstructionKind::IntrinsicOp(intrinsic) => {
+                if let MIRIntrinsic::Internal(MIRInternalIntrinsic::AdoptPlace { place, .. }) =
+                    intrinsic
+                {
+                    self.write_place_name(*place)?;
+                    self.f.write_str(" = ")?;
+                } else if let Some(out) = intrinsic.output_target() {
+                    self.write_definition(out)?;
+                }
+                self.write_intrinsic(intrinsic)
+            }
+            MIRInstructionKind::Return { value } => {
+                self.f.write_str("return")?;
+                if let Some(value) = value {
+                    self.f.write_str(" ")?;
+                    self.write_value(value)?;
+                }
+                Ok(())
+            }
+            MIRInstructionKind::Jump { target } => write!(self.f, "goto {}", target.block),
+            MIRInstructionKind::Branch {
+                cond,
+                true_target,
+                false_target,
+            } => {
+                self.f.write_str("if ")?;
+                self.write_value(cond)?;
+                write!(
+                    self.f,
+                    " goto {} else goto {}",
+                    true_target.block, false_target.block
+                )
+            }
+            MIRInstructionKind::CaseBranch {
+                value,
+                signed,
+                cases,
+                default,
+            } => {
+                self.f
+                    .write_str(if *signed { "switch.signed " } else { "switch " })?;
+                self.write_value(value)?;
+                self.f.write_str(" {")?;
+                for (index, (case_value, target)) in cases.iter().enumerate() {
+                    if index != 0 {
+                        self.f.write_str(",")?;
+                    }
+                    write!(self.f, " {case_value} => {}", target.block)?;
+                }
+                if let Some(default) = default {
+                    if !cases.is_empty() {
+                        self.f.write_str(",")?;
+                    }
+                    write!(self.f, " _ => {}", default.block)?;
+                }
+                self.f.write_str(" }")
+            }
+            MIRInstructionKind::IndirectJump { address, targets } => {
+                self.f.write_str("goto *")?;
+                self.write_value(address)?;
+                self.f.write_str(" [")?;
+                for (index, target) in targets.iter().enumerate() {
+                    if index != 0 {
+                        self.f.write_str(", ")?;
+                    }
+                    Display::fmt(&target.block, self.f)?;
+                }
+                self.f.write_str("]")
+            }
+            MIRInstructionKind::Unreachable => self.f.write_str("unreachable"),
+        }
+    }
+
+    fn write_call(
+        &mut self,
+        path: &str,
+        args: impl FnOnce(&mut Self) -> fmt::Result,
+    ) -> fmt::Result {
+        write!(self.f, "@intrinsic.{path}(")?;
+        args(self)?;
+        self.f.write_str(")")
+    }
+
+    fn write_unary(&mut self, path: &str, value: &MIRValue) -> fmt::Result {
+        self.write_call(path, |this| this.write_value(value))
+    }
+
+    fn write_binary(&mut self, path: &str, lhs: &MIRValue, rhs: &MIRValue) -> fmt::Result {
+        self.write_call(path, |this| {
+            this.write_value(lhs)?;
+            this.f.write_str(", ")?;
+            this.write_value(rhs)
+        })
+    }
+
+    fn write_value_type(&mut self, path: &str, value: &MIRValue, ty: MIRTypeID) -> fmt::Result {
+        self.write_call(path, |this| {
+            this.write_value(value)?;
+            this.f.write_str(", ")?;
+            this.types.write(this.f, ty)
+        })
+    }
+
+    fn write_bitfield_access(&mut self, access: &MIRBitfieldAccess) -> fmt::Result {
+        write!(
+            self.f,
+            ".bits[{}:{}{}]",
+            access.bit_offset,
+            access.bit_width,
+            if access.signed { ", signed" } else { "" }
+        )
+    }
+
+    fn write_intrinsic(&mut self, intrinsic: &MIRIntrinsic) -> fmt::Result {
+        match intrinsic {
+            MIRIntrinsic::Int { op, .. } => self.write_int_intrinsic(op),
+            MIRIntrinsic::Float { op, .. } => self.write_float_intrinsic(op),
+            MIRIntrinsic::Pointer { op, .. } => self.write_pointer_intrinsic(op),
+            MIRIntrinsic::Aggregate(op) => self.write_aggregate_intrinsic(op),
+            MIRIntrinsic::Internal(op) => self.write_internal_intrinsic(op),
+            MIRIntrinsic::VA(op) => self.write_va_intrinsic(op),
+        }
+    }
+
+    fn write_int_intrinsic(&mut self, intrinsic: &MIRIntIntrinsic) -> fmt::Result {
+        match intrinsic {
+            IntIntrinsic::Unary { op, value } => self.write_unary(op.name(), value),
+            IntIntrinsic::Binary { op, lhs, rhs } => self.write_binary(op.name(), lhs, rhs),
+            IntIntrinsic::Cast { value, sign_extend } => {
+                self.write_call("int.int_cast", |this| {
+                    this.write_value(value)?;
+                    write!(this.f, ", {sign_extend}")
+                })
+            }
+            IntIntrinsic::ToFloat { value, signed } => self.write_unary(
+                if *signed {
+                    "int.to_float.signed"
+                } else {
+                    "int.to_float.unsigned"
+                },
+                value,
+            ),
+            IntIntrinsic::ToPtr { value, sign_extend } => self.write_unary(
+                if *sign_extend {
+                    "int.to_ptr.signed"
+                } else {
+                    "int.to_ptr.unsigned"
+                },
+                value,
+            ),
+        }
+    }
+
+    fn write_float_intrinsic(&mut self, intrinsic: &MIRFloatIntrinsic) -> fmt::Result {
+        match intrinsic {
+            FloatIntrinsic::Unary { op, value } => self.write_unary(op.name(), value),
+            FloatIntrinsic::Binary { op, lhs, rhs } => self.write_binary(op.name(), lhs, rhs),
+            FloatIntrinsic::Cast { value } => self.write_unary("float.cast", value),
+            FloatIntrinsic::ToInt { value, signed } => self.write_unary(
+                if *signed {
+                    "float.to_int.signed"
+                } else {
+                    "float.to_int.unsigned"
+                },
+                value,
+            ),
+        }
+    }
+
+    fn write_pointer_intrinsic(&mut self, intrinsic: &MIRPtrIntrinsic) -> fmt::Result {
+        match intrinsic {
+            PtrIntrinsic::Strided {
+                op,
+                lhs,
+                rhs,
+                stride,
+            } => self.write_call(op.name(), |this| {
+                this.write_value(lhs)?;
+                this.f.write_str(", ")?;
+                this.write_value(rhs)?;
+                if *stride != 1 {
+                    write!(this.f, ", {stride}")?;
+                }
+                Ok(())
+            }),
+            PtrIntrinsic::Compare { op, lhs, rhs } => self.write_binary(op.name(), lhs, rhs),
+            PtrIntrinsic::ToInt { ptr } => self.write_unary("pointer.to_int", ptr),
+        }
+    }
+
+    fn write_internal_intrinsic(&mut self, intrinsic: &MIRInternalIntrinsic) -> fmt::Result {
+        match intrinsic {
+            MIRInternalIntrinsic::AdoptPlace { address, .. } => {
+                self.write_unary("internal.adopt_place", address)
+            }
+            MIRInternalIntrinsic::PlaceAddress { place, .. } => {
+                self.write_call("internal.place_address", |this| {
+                    this.write_place_name(*place)
+                })
+            }
+            MIRInternalIntrinsic::Bitcast {
+                value, target_ty, ..
+            } => self.write_value_type("internal.bitcast", value, *target_ty),
+            MIRInternalIntrinsic::Assert { condition, message } => {
+                self.write_call("internal.assert", |this| {
+                    this.write_value(condition)?;
+                    write!(this.f, ", {message:?}")
+                })
+            }
+            MIRInternalIntrinsic::Assume { condition } => {
+                self.write_unary("internal.assume", condition)
+            }
+            MIRInternalIntrinsic::Trap => self.write_call("internal.trap", |_| Ok(())),
+        }
+    }
+
+    fn write_va_intrinsic(&mut self, intrinsic: &MIRVAIntrinsic) -> fmt::Result {
+        match intrinsic {
+            MIRVAIntrinsic::VaStart { list, last } => self.write_binary("va.start", list, last),
+            MIRVAIntrinsic::VaEnd { list } => self.write_unary("va.end", list),
+            MIRVAIntrinsic::VaArg { list, ty, .. } => self.write_value_type("va.arg", list, *ty),
+        }
+    }
+
+    fn write_aggregate_intrinsic(&mut self, intrinsic: &MIRAggregateIntrinsic) -> fmt::Result {
+        match intrinsic {
+            MIRAggregateIntrinsic::SumIndex { value, sum_ty, .. } => {
+                self.write_value_type("aggregate.sum_index", value, *sum_ty)
+            }
+            MIRAggregateIntrinsic::SumVariant {
+                base,
+                variant,
+                sum_ty,
+                ..
+            } => self.write_call("aggregate.sum_variant", |this| {
+                this.write_value(base)?;
+                write!(this.f, ", {variant}, ")?;
+                this.types.write(this.f, *sum_ty)
+            }),
+            MIRAggregateIntrinsic::AggregateInit { ty, fields, .. } => {
+                self.write_call("aggregate.init", |this| {
+                    this.types.write(this.f, *ty)?;
+                    for (field, value) in fields {
+                        write!(this.f, ", {field}: ")?;
+                        this.write_value(value)?;
+                    }
+                    Ok(())
+                })
+            }
+            MIRAggregateIntrinsic::StructField {
+                base,
+                field,
+                struct_ty,
+                ..
+            } => self.write_call("aggregate.struct_field", |this| {
+                this.write_value(base)?;
+                write!(this.f, ", {field}, ")?;
+                this.types.write(this.f, *struct_ty)
+            }),
+        }
+    }
+
+    fn write_values(&mut self, values: &[MIRValue]) -> fmt::Result {
+        for (index, value) in values.iter().enumerate() {
+            if index != 0 {
+                self.f.write_str(", ")?;
+            }
+            self.write_value(value)?;
+        }
+        Ok(())
+    }
+
+    fn write_value(&mut self, value: &MIRValue) -> fmt::Result {
+        match value {
+            MIRValue::Register(register) => self.write_register_name(*register),
+            MIRValue::PlaceRef { place, .. } => self.write_place_name(*place),
+            MIRValue::GlobalRef(global) => self.write_global_ref(*global),
+            MIRValue::Indirect { value, .. } => {
+                self.f.write_str("*")?;
+                self.write_value(value.as_ref())
+            }
+            MIRValue::Immediate(immediate) => self.write_immediate(immediate),
+        }
+    }
+
+    fn write_immediate(&mut self, immediate: &MIRImmediate) -> fmt::Result {
+        match immediate {
+            MIRImmediate::Address {
+                base: MIRAddressable::Function(function_id),
+                offset: 0,
+            } => {
+                if let Some(function) = self.unit.function(*function_id) {
+                    write!(self.f, "@{}", function.prototype().display_name())
+                } else {
+                    Display::fmt(function_id, self.f)
+                }
+            }
+            MIRImmediate::Aggregate { fields, .. } => {
+                self.f.write_str("{")?;
+                for (index, (field, value)) in fields.iter().enumerate() {
+                    if index != 0 {
+                        self.f.write_str(", ")?;
+                    }
+                    write!(self.f, "{field}: ")?;
+                    Display::fmt(value, self.f)?;
+                }
+                self.f.write_str("}")
+            }
+            _ => Display::fmt(immediate, self.f),
+        }
+    }
+
+    fn write_bindable(&mut self, bindable: &MIRBindable) -> fmt::Result {
+        match bindable {
+            MIRBindable::Register(register) => self.write_register_name(*register),
+            MIRBindable::Place(place) => self.write_place_name(*place),
+        }
+    }
+
+    fn write_place_name(&mut self, place: MIRPlaceID) -> fmt::Result {
+        if let Some(place) = self.function.body().map(|body| body.place(place))
+            && let Some(name) = place.debug_name()
+        {
+            return write!(self.f, "%{name}");
+        }
+        Display::fmt(&place, self.f)
+    }
+
+    fn write_register_name(&mut self, register: MIRRegisterID) -> fmt::Result {
+        if let Some(register) = self.function.body().map(|body| body.register(register))
+            && let Some(name) = register.debug_name()
+        {
+            return write!(self.f, "%{name}");
+        }
+        Display::fmt(&register, self.f)
+    }
+
+    fn write_global_ref(&mut self, global: MIRGlobalRef) -> fmt::Result {
+        if let Some(var) = self.unit.global(global.global) {
+            write!(self.f, "@{}", var.name())?;
         } else {
-            write!(f, "%arg{index}: ")?;
+            Display::fmt(&global.global, self.f)?;
         }
-        types.write(f, parameter.ty())?;
+        if global.offset != 0 {
+            write!(self.f, " + {}", global.offset)?;
+        }
+        Ok(())
     }
-    if function.prototype().signature.variadic() {
-        if !function.prototype().signature.params().is_empty() {
-            f.write_str(", ")?;
-        }
-        f.write_str("...")?;
-    }
-    f.write_str(") -> ")?;
-    types.write(f, function.prototype().signature.return_type())?;
-    write!(f, " /* {} */", function.prototype().symbol_name)?;
 
-    match function.body() {
-        Some(body) => write_body(f, unit, function, body, types),
-        None => f.write_str(";"),
-    }
-}
-
-fn write_body<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    body: &MIRBody,
-    types: &mut TypePrinter<'_, T>,
-) -> fmt::Result {
-    f.write_str(" {\n")?;
-    for (id, place) in body.places() {
-        f.write_str("    let ")?;
-        write_place_name(f, unit, function, id)?;
-        f.write_str(": ")?;
-        if place.nodrop() {
-            f.write_str("@nodrop ")?;
-        }
-        types.write(f, place.ty())?;
-        f.write_str(";\n")?;
-    }
-    for (_, block) in body.blocks() {
-        write_block(f, unit, function, block, types)?;
-    }
-    f.write_str("}")
-}
-
-fn write_block<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    block: &MIRBasicBlock,
-    types: &mut TypePrinter<'_, T>,
-) -> fmt::Result {
-    write!(f, "    {}", block.id())?;
-    if let Some(name) = &block.debug_name() {
-        write!(f, " /* {name} */")?;
-    }
-    f.write_str(":\n")?;
-    for instruction in block.instructions() {
-        f.write_str("        ")?;
-        write_instruction(f, unit, function, instruction, types)?;
-        f.write_str(";\n")?;
-    }
-    Ok(())
-}
-
-fn write_instruction<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    instruction: &MIRInstruction,
-    types: &mut TypePrinter<'_, T>,
-) -> fmt::Result {
-    match &instruction.kind {
-        MIRInstructionKind::RequireLive { place } => {
-            f.write_str("require_live ")?;
-            write_place_name(f, unit, function, *place)
-        }
-        MIRInstructionKind::Initialize { place } => {
-            f.write_str("initialize ")?;
-            write_place_name(f, unit, function, *place)
-        }
-        MIRInstructionKind::Invalidate { place, kind } => {
-            match kind {
-                MIRInvalidationKind::Leak => f.write_str("leak ")?,
-                MIRInvalidationKind::Move => f.write_str("move ")?,
-                MIRInvalidationKind::Drop => f.write_str("drop ")?,
-            }
-            write_place_name(f, unit, function, *place)
-        }
-        MIRInstructionKind::Lift {
-            out,
-            source,
-            origin,
-        } => {
-            write_definition(f, unit, function, &MIRTarget::Register(*out), types)?;
-            f.write_str("lift ")?;
-            write_target(f, unit, function, source)?;
-            f.write_str(" from ")?;
-            write_bindable(f, unit, function, origin)
-        }
-        MIRInstructionKind::BindLifetime { bind, bind_to: to } => {
-            f.write_str("bind ")?;
-            write_bindable(f, unit, function, bind)?;
-            f.write_str(" to ")?;
-            write_place_name(f, unit, function, *to)
-        }
-        MIRInstructionKind::Store {
-            target,
-            value,
-            bitfield,
-            ..
-        } => {
-            if let Some(MIRStoreBitfield::Target(access)) = bitfield {
-                write_target(f, unit, function, target)?;
-                write_bitfield_access(f, access)?;
-                f.write_str(" = ")?;
-            } else {
-                write_definition(f, unit, function, target, types)?;
-            }
-            write_value(f, unit, function, value)?;
-            if let Some(MIRStoreBitfield::Source(access)) = bitfield {
-                write_bitfield_access(f, access)?;
-            }
-            Ok(())
-        }
-        MIRInstructionKind::Call { out, callee, args } => {
-            if let Some(out) = out {
-                write_definition(f, unit, function, &MIRTarget::Register(*out), types)?;
-            }
-            write_value(f, unit, function, callee)?;
-            f.write_str("(")?;
-            write_values(f, unit, function, args)?;
-            f.write_str(")")
-        }
-        MIRInstructionKind::IntrinsicOp(intrinsic) => {
-            if let MIRIntrinsic::Internal(MIRInternalIntrinsic::AdoptPlace { place, .. }) =
-                intrinsic
-            {
-                write_place_name(f, unit, function, *place)?;
-                f.write_str(" = ")?;
-            } else if let Some(out) = intrinsic.output_target() {
-                write_definition(f, unit, function, out, types)?;
-            }
-            write_intrinsic(f, unit, function, intrinsic, types)
-        }
-        MIRInstructionKind::Return { value } => {
-            f.write_str("return")?;
-            if let Some(value) = value {
-                f.write_str(" ")?;
-                write_value(f, unit, function, value)?;
-            }
-            Ok(())
-        }
-        MIRInstructionKind::Jump { target } => {
-            f.write_str("goto ")?;
-            write_block_target(f, target)
-        }
-        MIRInstructionKind::Branch {
-            cond,
-            true_target,
-            false_target,
-        } => {
-            f.write_str("if ")?;
-            write_value(f, unit, function, cond)?;
-            f.write_str(" goto ")?;
-            write_block_target(f, true_target)?;
-            f.write_str(" else goto ")?;
-            write_block_target(f, false_target)
-        }
-        MIRInstructionKind::CaseBranch {
-            value,
-            signed,
-            cases,
-            default,
-        } => {
-            f.write_str(if *signed { "switch.signed " } else { "switch " })?;
-            write_value(f, unit, function, value)?;
-            f.write_str(" {")?;
-            for (index, (case_value, target)) in cases.iter().enumerate() {
-                if index != 0 {
-                    f.write_str(",")?;
-                }
-                write!(f, " {case_value} => ")?;
-                write_block_target(f, target)?;
-            }
-            if let Some(default) = default {
-                if !cases.is_empty() {
-                    f.write_str(",")?;
-                }
-                f.write_str(" _ => ")?;
-                write_block_target(f, default)?;
-            }
-            f.write_str(" }")
-        }
-        MIRInstructionKind::IndirectJump { address, targets } => {
-            f.write_str("goto *")?;
-            write_value(f, unit, function, address)?;
-            f.write_str(" [")?;
-            for (index, target) in targets.iter().enumerate() {
-                if index != 0 {
-                    f.write_str(", ")?;
-                }
-                write_block_target(f, target)?;
-            }
-            f.write_str("]")
-        }
-        MIRInstructionKind::Unreachable => f.write_str("unreachable"),
-    }
-}
-
-fn write_intrinsic_call<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    types: &mut TypePrinter<'_, T>,
-    path: &str,
-    args: impl FnOnce(
-        &mut Formatter<'_>,
-        &MIRUnit,
-        &MIRFunction,
-        &mut TypePrinter<'_, T>,
-    ) -> fmt::Result,
-) -> fmt::Result {
-    write!(f, "@intrinsic.{path}(")?;
-    args(f, unit, function, types)?;
-    f.write_str(")")
-}
-
-fn write_bitfield_access(f: &mut Formatter<'_>, access: &MIRBitfieldAccess) -> fmt::Result {
-    write!(
-        f,
-        ".bits[{}:{}{}]",
-        access.bit_offset,
-        access.bit_width,
-        if access.signed { ", signed" } else { "" }
-    )
-}
-
-fn write_intrinsic_unary<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    types: &mut TypePrinter<'_, T>,
-    path: &str,
-    value: &MIRValue,
-) -> fmt::Result {
-    write_intrinsic_call(f, unit, function, types, path, |f, unit, function, _| {
-        write_value(f, unit, function, value)
-    })
-}
-
-fn write_intrinsic_binary<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    types: &mut TypePrinter<'_, T>,
-    path: &str,
-    lhs: &MIRValue,
-    rhs: &MIRValue,
-) -> fmt::Result {
-    write_intrinsic_call(f, unit, function, types, path, |f, unit, function, _| {
-        write_value(f, unit, function, lhs)?;
-        f.write_str(", ")?;
-        write_value(f, unit, function, rhs)
-    })
-}
-
-fn write_intrinsic_value_type<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    types: &mut TypePrinter<'_, T>,
-    path: &str,
-    value: &MIRValue,
-    target_ty: MIRTypeID,
-) -> fmt::Result {
-    write_intrinsic_call(
-        f,
-        unit,
-        function,
-        types,
-        path,
-        |f, unit, function, types| {
-            write_value(f, unit, function, value)?;
-            f.write_str(", ")?;
-            types.write(f, target_ty)
-        },
-    )
-}
-
-fn write_intrinsic<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    intrinsic: &MIRIntrinsic,
-    types: &mut TypePrinter<'_, T>,
-) -> fmt::Result {
-    match intrinsic {
-        MIRIntrinsic::Int(operation) => write_int_intrinsic(f, unit, function, operation, types),
-        MIRIntrinsic::Float(operation) => {
-            write_float_intrinsic(f, unit, function, operation, types)
-        }
-        MIRIntrinsic::Pointer(operation) => {
-            write_pointer_intrinsic(f, unit, function, operation, types)
-        }
-        MIRIntrinsic::Aggregate(operation) => {
-            write_aggregate_intrinsic(f, unit, function, operation, types)
-        }
-        MIRIntrinsic::Internal(operation) => {
-            write_internal_intrinsic(f, unit, function, operation, types)
-        }
-        MIRIntrinsic::VA(operation) => write_va_intrinsic(f, unit, function, operation, types),
-    }
-}
-
-fn write_int_intrinsic<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    intrinsic: &MIRIntIntrinsic,
-    types: &mut TypePrinter<'_, T>,
-) -> fmt::Result {
-    match intrinsic {
-        MIRIntIntrinsic::Neg { value, .. } => {
-            write_intrinsic_unary(f, unit, function, types, "int.neg", value)
-        }
-        MIRIntIntrinsic::LNot { value, .. } => {
-            write_intrinsic_unary(f, unit, function, types, "int.l_not", value)
-        }
-        MIRIntIntrinsic::BNot { value, .. } => {
-            write_intrinsic_unary(f, unit, function, types, "int.b_not", value)
-        }
-        MIRIntIntrinsic::ToFloat {
-            value,
-            target,
-            signed,
-            ..
-        } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            if *signed {
-                "int.to_float.signed"
-            } else {
-                "int.to_float.unsigned"
-            },
-            |f, unit, function, _| {
-                write_value(f, unit, function, value)?;
-                write!(f, ", f{}", float_width(*target))
-            },
-        ),
-        MIRIntIntrinsic::ToPtr {
-            value, sign_extend, ..
-        } => write_intrinsic_unary(
-            f,
-            unit,
-            function,
-            types,
-            if *sign_extend {
-                "int.to_ptr.signed"
-            } else {
-                "int.to_ptr.unsigned"
-            },
-            value,
-        ),
-        MIRIntIntrinsic::IntCast {
-            value,
-            target,
-            sign_extend,
-            ..
-        } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "int.int_cast",
-            |f, unit, function, _| {
-                write_value(f, unit, function, value)?;
-                f.write_str(", ")?;
-                write!(f, "{target:?}")?;
-                write!(f, ", {sign_extend}")
-            },
-        ),
-        MIRIntIntrinsic::Add { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.add", lhs, rhs)
-        }
-        MIRIntIntrinsic::Sub { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.sub", lhs, rhs)
-        }
-        MIRIntIntrinsic::UMul { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.u_mul", lhs, rhs)
-        }
-        MIRIntIntrinsic::SMul { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.s_mul", lhs, rhs)
-        }
-        MIRIntIntrinsic::UDiv { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.u_div", lhs, rhs)
-        }
-        MIRIntIntrinsic::SDiv { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.s_div", lhs, rhs)
-        }
-        MIRIntIntrinsic::UMod { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.u_mod", lhs, rhs)
-        }
-        MIRIntIntrinsic::SMod { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.s_mod", lhs, rhs)
-        }
-        MIRIntIntrinsic::Eq { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.eq", lhs, rhs)
-        }
-        MIRIntIntrinsic::Neq { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.neq", lhs, rhs)
-        }
-        MIRIntIntrinsic::ULt { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.u_lt", lhs, rhs)
-        }
-        MIRIntIntrinsic::SLt { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.s_lt", lhs, rhs)
-        }
-        MIRIntIntrinsic::ULe { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.u_le", lhs, rhs)
-        }
-        MIRIntIntrinsic::SLe { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.s_le", lhs, rhs)
-        }
-        MIRIntIntrinsic::UGt { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.u_gt", lhs, rhs)
-        }
-        MIRIntIntrinsic::SGt { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.s_gt", lhs, rhs)
-        }
-        MIRIntIntrinsic::UGe { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.u_ge", lhs, rhs)
-        }
-        MIRIntIntrinsic::SGe { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.s_ge", lhs, rhs)
-        }
-        MIRIntIntrinsic::LAnd { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.l_and", lhs, rhs)
-        }
-        MIRIntIntrinsic::LOr { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.l_or", lhs, rhs)
-        }
-        MIRIntIntrinsic::BAnd { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.b_and", lhs, rhs)
-        }
-        MIRIntIntrinsic::BOr { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.b_or", lhs, rhs)
-        }
-        MIRIntIntrinsic::BXor { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.b_xor", lhs, rhs)
-        }
-        MIRIntIntrinsic::LShift { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.l_shift", lhs, rhs)
-        }
-        MIRIntIntrinsic::ARShift { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.ar_shift", lhs, rhs)
-        }
-        MIRIntIntrinsic::LRShift { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "int.lr_shift", lhs, rhs)
-        }
-    }
-}
-
-fn write_float_intrinsic<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    intrinsic: &MIRFloatIntrinsic,
-    types: &mut TypePrinter<'_, T>,
-) -> fmt::Result {
-    match intrinsic {
-        MIRFloatIntrinsic::Neg { value, .. } => {
-            write_intrinsic_unary(f, unit, function, types, "float.neg", value)
-        }
-        MIRFloatIntrinsic::ToInt {
-            value,
-            target_ty,
-            signed,
-            ..
-        } => write_intrinsic_value_type(
-            f,
-            unit,
-            function,
-            types,
-            if *signed {
-                "float.to_int.signed"
-            } else {
-                "float.to_int.unsigned"
-            },
-            value,
-            *target_ty,
-        ),
-        MIRFloatIntrinsic::FloatCast {
-            value, float_ty, ..
-        } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "float.cast",
-            |f, unit, function, _| {
-                write_value(f, unit, function, value)?;
-                write!(f, ", f{}", float_width(*float_ty))
-            },
-        ),
-        MIRFloatIntrinsic::Add { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "float.add", lhs, rhs)
-        }
-        MIRFloatIntrinsic::Sub { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "float.sub", lhs, rhs)
-        }
-        MIRFloatIntrinsic::Mul { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "float.mul", lhs, rhs)
-        }
-        MIRFloatIntrinsic::Div { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "float.div", lhs, rhs)
-        }
-        MIRFloatIntrinsic::Eq { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "float.eq", lhs, rhs)
-        }
-        MIRFloatIntrinsic::Neq { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "float.neq", lhs, rhs)
-        }
-        MIRFloatIntrinsic::Lt { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "float.lt", lhs, rhs)
-        }
-        MIRFloatIntrinsic::Le { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "float.le", lhs, rhs)
-        }
-        MIRFloatIntrinsic::Gt { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "float.gt", lhs, rhs)
-        }
-        MIRFloatIntrinsic::Geq { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "float.geq", lhs, rhs)
-        }
-    }
-}
-
-fn write_pointer_intrinsic<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    intrinsic: &MIRPtrIntrinsic,
-    types: &mut TypePrinter<'_, T>,
-) -> fmt::Result {
-    match intrinsic {
-        MIRPtrIntrinsic::ToInt { ptr, target_ty, .. } => {
-            write_intrinsic_value_type(f, unit, function, types, "pointer.to_int", ptr, *target_ty)
-        }
-        MIRPtrIntrinsic::Add { ptr, offset, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "pointer.add", ptr, offset)
-        }
-        MIRPtrIntrinsic::Sub { ptr, offset, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "pointer.sub", ptr, offset)
-        }
-        MIRPtrIntrinsic::Diff {
-            lhs, rhs, stride, ..
-        } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "pointer.diff",
-            |f, unit, function, _| {
-                write_value(f, unit, function, lhs)?;
-                f.write_str(", ")?;
-                write_value(f, unit, function, rhs)?;
-                write!(f, ", {stride}")
-            },
-        ),
-        MIRPtrIntrinsic::Eq { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "pointer.eq", lhs, rhs)
-        }
-        MIRPtrIntrinsic::Neq { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "pointer.neq", lhs, rhs)
-        }
-        MIRPtrIntrinsic::Lt { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "pointer.lt", lhs, rhs)
-        }
-        MIRPtrIntrinsic::Leq { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "pointer.leq", lhs, rhs)
-        }
-        MIRPtrIntrinsic::Gt { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "pointer.gt", lhs, rhs)
-        }
-        MIRPtrIntrinsic::Geq { lhs, rhs, .. } => {
-            write_intrinsic_binary(f, unit, function, types, "pointer.geq", lhs, rhs)
-        }
-    }
-}
-
-fn write_internal_intrinsic<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    intrinsic: &MIRInternalIntrinsic,
-    types: &mut TypePrinter<'_, T>,
-) -> fmt::Result {
-    match intrinsic {
-        MIRInternalIntrinsic::AdoptPlace { address, .. } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "internal.adopt_place",
-            |f, unit, function, _| write_value(f, unit, function, address),
-        ),
-        MIRInternalIntrinsic::PlaceAddress { place, .. } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "internal.place_address",
-            |f, unit, function, _| write_place_name(f, unit, function, *place),
-        ),
-        MIRInternalIntrinsic::GlobalAddress { global, .. } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "internal.global_address",
-            |f, unit, _, _| write_global_ref(f, unit, *global),
-        ),
-        MIRInternalIntrinsic::ReferenceAddress { reference, .. } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "internal.reference_address",
-            |f, unit, function, _| write_value(f, unit, function, reference),
-        ),
-        MIRInternalIntrinsic::ArrayAddress { array, .. } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "internal.array_address",
-            |f, unit, function, _| write_value(f, unit, function, array),
-        ),
-        MIRInternalIntrinsic::StringAddress { string, .. } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "internal.string_address",
-            |f, _, _, _| write!(f, "{string:?}"),
-        ),
-        MIRInternalIntrinsic::Bitcast {
-            value, target_ty, ..
-        } => write_intrinsic_value_type(
-            f,
-            unit,
-            function,
-            types,
-            "internal.bitcast",
-            value,
-            *target_ty,
-        ),
-        MIRInternalIntrinsic::Assert { condition, message } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "internal.assert",
-            |f, unit, function, _| {
-                write_value(f, unit, function, condition)?;
-                write!(f, ", {message:?}")?;
-                Ok(())
-            },
-        ),
-        MIRInternalIntrinsic::Assume { condition } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "internal.assume",
-            |f, unit, function, _| write_value(f, unit, function, condition),
-        ),
-        MIRInternalIntrinsic::Trap => {
-            write_intrinsic_call(f, unit, function, types, "internal.trap", |_, _, _, _| {
-                Ok(())
-            })
-        }
-    }
-}
-
-fn write_va_intrinsic<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    intrinsic: &MIRVAIntrinsic,
-    types: &mut TypePrinter<'_, T>,
-) -> fmt::Result {
-    match intrinsic {
-        MIRVAIntrinsic::VaStart { list, last } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "va.start",
-            |f, unit, function, _| {
-                write_value(f, unit, function, list)?;
-                f.write_str(", ")?;
-                write_value(f, unit, function, last)
-            },
-        ),
-        MIRVAIntrinsic::VaEnd { list } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "va.end",
-            |f, unit, function, _| write_value(f, unit, function, list),
-        ),
-        MIRVAIntrinsic::VaArg { list, ty, .. } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "va.arg",
-            |f, unit, function, types| {
-                write_value(f, unit, function, list)?;
-                f.write_str(", ")?;
-                types.write(f, *ty)
-            },
-        ),
-    }
-}
-
-fn write_aggregate_intrinsic<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    intrinsic: &MIRAggregateIntrinsic,
-    types: &mut TypePrinter<'_, T>,
-) -> fmt::Result {
-    match intrinsic {
-        MIRAggregateIntrinsic::SumIndex { value, sum_ty, .. } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "aggregate.sum_index",
-            |f, unit, function, types| {
-                write_value(f, unit, function, value)?;
-                f.write_str(", ")?;
-                types.write(f, *sum_ty)
-            },
-        ),
-        MIRAggregateIntrinsic::SumVariant {
-            base,
-            variant,
-            sum_ty,
-            ..
-        } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "aggregate.sum_variant",
-            |f, unit, function, types| {
-                write_value(f, unit, function, base)?;
-                write!(f, ", {variant}, ")?;
-                types.write(f, *sum_ty)
-            },
-        ),
-        MIRAggregateIntrinsic::AggregateInit { ty, fields, .. } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "aggregate.init",
-            |f, unit, function, types| {
-                types.write(f, *ty)?;
-                for (field, value) in fields {
-                    write!(f, ", {field}: ")?;
-                    write_value(f, unit, function, value)?;
-                }
-                Ok(())
-            },
-        ),
-        MIRAggregateIntrinsic::StructField {
-            base,
-            field,
-            struct_ty,
-            ..
-        } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "aggregate.struct_field",
-            |f, unit, function, types| {
-                write_value(f, unit, function, base)?;
-                write!(f, ", {field}, ")?;
-                types.write(f, *struct_ty)
-            },
-        ),
-        MIRAggregateIntrinsic::ArrayIndex {
-            base,
-            index,
-            element_ty,
-            ..
-        } => write_intrinsic_call(
-            f,
-            unit,
-            function,
-            types,
-            "aggregate.array_index",
-            |f, unit, function, types| {
-                write_value(f, unit, function, base)?;
-                f.write_str(", ")?;
-                write_value(f, unit, function, index)?;
-                f.write_str(", ")?;
-                types.write(f, *element_ty)
-            },
-        ),
-    }
-}
-
-fn write_block_target(f: &mut Formatter<'_>, target: &MIRBlockTarget) -> fmt::Result {
-    Display::fmt(&target.block, f)
-}
-
-fn write_values(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    values: &[MIRValue],
-) -> fmt::Result {
-    for (index, value) in values.iter().enumerate() {
-        if index != 0 {
-            f.write_str(", ")?;
-        }
-        write_value(f, unit, function, value)?;
-    }
-    Ok(())
-}
-
-fn write_value(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    value: &MIRValue,
-) -> fmt::Result {
-    match value {
-        MIRValue::Register(register) => write_register_name(f, function, *register),
-        MIRValue::PlaceRef { place, .. } => write_place_name(f, unit, function, *place),
-        MIRValue::GlobalRef(global) => write_global_ref(f, unit, *global),
-        MIRValue::Indirect { value, .. } => {
-            f.write_str("*")?;
-            write_value(f, unit, function, value.as_ref())
-        }
-        MIRValue::Immediate(immediate) => write_immediate(f, unit, immediate),
-    }
-}
-
-fn write_immediate(f: &mut Formatter<'_>, unit: &MIRUnit, immediate: &MIRImmediate) -> fmt::Result {
-    match immediate {
-        MIRImmediate::Address {
-            base: MIRAddressable::Function(function_id),
-            offset: 0,
-        } => {
-            if let Some(function) = unit.function(*function_id) {
-                write!(f, "@{}", function.prototype().display_name())
-            } else {
-                Display::fmt(function_id, f)
+    fn write_target(&mut self, target: &MIRTarget) -> fmt::Result {
+        match target {
+            MIRTarget::Place(place) => self.write_place_name(*place),
+            MIRTarget::Global(global) => self.write_global_ref(*global),
+            MIRTarget::Register(register) => self.write_register_name(*register),
+            MIRTarget::Indirect { value, .. } => {
+                self.f.write_str("*")?;
+                self.write_value(value)
             }
         }
-        MIRImmediate::Aggregate { fields, .. } => {
-            f.write_str("{")?;
-            for (index, (field, value)) in fields.iter().enumerate() {
-                if index != 0 {
-                    f.write_str(", ")?;
-                }
-                write!(f, "{field}: ")?;
-                Display::fmt(value, f)?;
-            }
-            f.write_str("}")
+    }
+
+    fn write_definition(&mut self, target: &MIRTarget) -> fmt::Result {
+        self.write_target(target)?;
+        if let MIRTarget::Register(register) = target
+            && let Some(body) = self.function.body()
+        {
+            self.f.write_str(" : ")?;
+            self.types.write(self.f, body.register(*register).ty())?;
         }
-        _ => Display::fmt(immediate, f),
+        self.f.write_str(" = ")
     }
-}
-
-fn write_bindable(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    bindable: &MIRBindable,
-) -> fmt::Result {
-    match bindable {
-        MIRBindable::Register(register) => write_register_name(f, function, *register),
-        MIRBindable::Place(place) => write_place_name(f, unit, function, *place),
-    }
-}
-
-fn write_place_name(
-    f: &mut Formatter<'_>,
-    _unit: &MIRUnit,
-    function: &MIRFunction,
-    place: MIRPlaceID,
-) -> fmt::Result {
-    if let Some(place) = function.body().map(|body| body.place(place))
-        && let Some(name) = place.debug_name()
-    {
-        return write!(f, "%{name}");
-    }
-    Display::fmt(&place, f)
-}
-
-fn write_register_name(
-    f: &mut Formatter<'_>,
-    function: &MIRFunction,
-    register: MIRRegisterID,
-) -> fmt::Result {
-    if let Some(register) = function.body().map(|body| body.register(register))
-        && let Some(name) = register.debug_name()
-    {
-        return write!(f, "%{name}");
-    }
-    Display::fmt(&register, f)
-}
-
-fn write_global_name(f: &mut Formatter<'_>, unit: &MIRUnit, global: MIRGlobalID) -> fmt::Result {
-    if let Some(global) = unit.global(global) {
-        write!(f, "@{}", global.name())
-    } else {
-        Display::fmt(&global, f)
-    }
-}
-
-fn write_global_ref(f: &mut Formatter<'_>, unit: &MIRUnit, global: MIRGlobalRef) -> fmt::Result {
-    write_global_name(f, unit, global.global)?;
-    if global.offset != 0 {
-        write!(f, " + {}", global.offset)?;
-    }
-    Ok(())
-}
-
-fn write_target(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    target: &MIRTarget,
-) -> fmt::Result {
-    match target {
-        MIRTarget::Place(place) => write_place_name(f, unit, function, *place),
-        MIRTarget::Global(global) => write_global_ref(f, unit, *global),
-        MIRTarget::Register(register) => write_register_name(f, function, *register),
-        MIRTarget::Indirect { value, .. } => {
-            f.write_str("*")?;
-            write_value(f, unit, function, value)
-        }
-    }
-}
-
-fn write_definition<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    target: &MIRTarget,
-    types: &mut TypePrinter<'_, T>,
-) -> fmt::Result {
-    write_target(f, unit, function, target)?;
-    if let MIRTarget::Register(register) = target
-        && let Some(body) = function.body()
-    {
-        f.write_str(" : ")?;
-        types.write(f, body.register(*register).ty())?;
-    }
-    f.write_str(" = ")
-}
-
-fn integer_width(ty: MIRIntType) -> u16 {
-    match ty {
-        MIRIntType::I1 => 1,
-        MIRIntType::I8 => 8,
-        MIRIntType::I16 => 16,
-        MIRIntType::I32 => 32,
-        MIRIntType::I64 => 64,
-        MIRIntType::I128 => 128,
-    }
-}
-
-fn float_width(ty: MIRFloatType) -> u16 {
-    match ty {
-        MIRFloatType::F32 => 32,
-        MIRFloatType::F64 => 64,
-    }
-}
-
-#[allow(dead_code)]
-fn write_aggregate<T: MTRegistry>(
-    f: &mut Formatter<'_>,
-    unit: &MIRUnit,
-    function: &MIRFunction,
-    intrinsic: &MIRAggregateIntrinsic,
-    types: &mut TypePrinter<'_, T>,
-) -> fmt::Result {
-    write_aggregate_intrinsic(f, unit, function, intrinsic, types)
 }

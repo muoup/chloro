@@ -44,79 +44,9 @@ pub fn visit_bindable_uses(kind: &MIRInstructionKind, mut visit: impl FnMut(MIRB
             visit_target(output, visit);
         }
         match op {
-            MIRIntrinsic::Int(op) => match op {
-                MIRIntIntrinsic::Neg { value: input, .. }
-                | MIRIntIntrinsic::LNot { value: input, .. }
-                | MIRIntIntrinsic::BNot { value: input, .. }
-                | MIRIntIntrinsic::ToFloat { value: input, .. }
-                | MIRIntIntrinsic::IntCast { value: input, .. }
-                | MIRIntIntrinsic::ToPtr { value: input, .. } => visit_value(input, visit),
-                MIRIntIntrinsic::Add { lhs, rhs, .. }
-                | MIRIntIntrinsic::Sub { lhs, rhs, .. }
-                | MIRIntIntrinsic::UMul { lhs, rhs, .. }
-                | MIRIntIntrinsic::SMul { lhs, rhs, .. }
-                | MIRIntIntrinsic::UDiv { lhs, rhs, .. }
-                | MIRIntIntrinsic::SDiv { lhs, rhs, .. }
-                | MIRIntIntrinsic::UMod { lhs, rhs, .. }
-                | MIRIntIntrinsic::SMod { lhs, rhs, .. }
-                | MIRIntIntrinsic::Eq { lhs, rhs, .. }
-                | MIRIntIntrinsic::Neq { lhs, rhs, .. }
-                | MIRIntIntrinsic::ULt { lhs, rhs, .. }
-                | MIRIntIntrinsic::SLt { lhs, rhs, .. }
-                | MIRIntIntrinsic::ULe { lhs, rhs, .. }
-                | MIRIntIntrinsic::SLe { lhs, rhs, .. }
-                | MIRIntIntrinsic::UGt { lhs, rhs, .. }
-                | MIRIntIntrinsic::SGt { lhs, rhs, .. }
-                | MIRIntIntrinsic::UGe { lhs, rhs, .. }
-                | MIRIntIntrinsic::SGe { lhs, rhs, .. }
-                | MIRIntIntrinsic::LAnd { lhs, rhs, .. }
-                | MIRIntIntrinsic::LOr { lhs, rhs, .. }
-                | MIRIntIntrinsic::BAnd { lhs, rhs, .. }
-                | MIRIntIntrinsic::BOr { lhs, rhs, .. }
-                | MIRIntIntrinsic::BXor { lhs, rhs, .. }
-                | MIRIntIntrinsic::LShift { lhs, rhs, .. }
-                | MIRIntIntrinsic::ARShift { lhs, rhs, .. }
-                | MIRIntIntrinsic::LRShift { lhs, rhs, .. } => {
-                    visit_value(lhs, visit);
-                    visit_value(rhs, visit);
-                }
-            },
-            MIRIntrinsic::Float(op) => match op {
-                MIRFloatIntrinsic::Neg { value: input, .. }
-                | MIRFloatIntrinsic::ToInt { value: input, .. }
-                | MIRFloatIntrinsic::FloatCast { value: input, .. } => visit_value(input, visit),
-                MIRFloatIntrinsic::Add { lhs, rhs, .. }
-                | MIRFloatIntrinsic::Sub { lhs, rhs, .. }
-                | MIRFloatIntrinsic::Mul { lhs, rhs, .. }
-                | MIRFloatIntrinsic::Div { lhs, rhs, .. }
-                | MIRFloatIntrinsic::Eq { lhs, rhs, .. }
-                | MIRFloatIntrinsic::Neq { lhs, rhs, .. }
-                | MIRFloatIntrinsic::Lt { lhs, rhs, .. }
-                | MIRFloatIntrinsic::Le { lhs, rhs, .. }
-                | MIRFloatIntrinsic::Gt { lhs, rhs, .. }
-                | MIRFloatIntrinsic::Geq { lhs, rhs, .. } => {
-                    visit_value(lhs, visit);
-                    visit_value(rhs, visit);
-                }
-            },
-            MIRIntrinsic::Pointer(op) => match op {
-                MIRPtrIntrinsic::ToInt { ptr, .. } => visit_value(ptr, visit),
-                MIRPtrIntrinsic::Add { ptr, offset, .. }
-                | MIRPtrIntrinsic::Sub { ptr, offset, .. } => {
-                    visit_value(ptr, visit);
-                    visit_value(offset, visit);
-                }
-                MIRPtrIntrinsic::Diff { lhs, rhs, .. }
-                | MIRPtrIntrinsic::Eq { lhs, rhs, .. }
-                | MIRPtrIntrinsic::Neq { lhs, rhs, .. }
-                | MIRPtrIntrinsic::Lt { lhs, rhs, .. }
-                | MIRPtrIntrinsic::Leq { lhs, rhs, .. }
-                | MIRPtrIntrinsic::Gt { lhs, rhs, .. }
-                | MIRPtrIntrinsic::Geq { lhs, rhs, .. } => {
-                    visit_value(lhs, visit);
-                    visit_value(rhs, visit);
-                }
-            },
+            MIRIntrinsic::Int { op, .. } => op.visit_values(|value| visit_value(value, visit)),
+            MIRIntrinsic::Float { op, .. } => op.visit_values(|value| visit_value(value, visit)),
+            MIRIntrinsic::Pointer { op, .. } => op.visit_values(|value| visit_value(value, visit)),
             MIRIntrinsic::Aggregate(op) => match op {
                 MIRAggregateIntrinsic::SumIndex { value: input, .. } => visit_value(input, visit),
                 MIRAggregateIntrinsic::SumVariant { base, .. }
@@ -126,26 +56,18 @@ pub fn visit_bindable_uses(kind: &MIRInstructionKind, mut visit: impl FnMut(MIRB
                         visit_value(field, visit);
                     }
                 }
-                MIRAggregateIntrinsic::ArrayIndex { base, index, .. } => {
-                    visit_value(base, visit);
-                    visit_value(index, visit);
-                }
             },
             MIRIntrinsic::Internal(op) => match op {
-                MIRInternalIntrinsic::AdoptPlace { address: value, .. } |
-                MIRInternalIntrinsic::ReferenceAddress { reference: value, .. } |
-                MIRInternalIntrinsic::ArrayAddress { array: value, .. } |
-                MIRInternalIntrinsic::Bitcast { value, .. } |
-                MIRInternalIntrinsic::Assert { condition: value, .. } |
-                MIRInternalIntrinsic::Assume { condition: value } => visit_value(value, visit),
-                
+                MIRInternalIntrinsic::AdoptPlace { address: value, .. }
+                | MIRInternalIntrinsic::Bitcast { value, .. }
+                | MIRInternalIntrinsic::Assert {
+                    condition: value, ..
+                }
+                | MIRInternalIntrinsic::Assume { condition: value } => visit_value(value, visit),
                 MIRInternalIntrinsic::PlaceAddress { place, .. } => {
                     visit(MIRBindable::Place(*place))
                 }
-
-                MIRInternalIntrinsic::StringAddress { .. }
-                | MIRInternalIntrinsic::GlobalAddress { .. }
-                | MIRInternalIntrinsic::Trap => {}
+                MIRInternalIntrinsic::Trap => {}
             },
             MIRIntrinsic::VA(op) => match op {
                 MIRVAIntrinsic::VaStart { list, last } => {

@@ -1,8 +1,7 @@
 use crate::lowering::memory;
-use chl_lmir::types::{LMIRIntegerType, LMIRType, LMIRTypeKind, TypeSize};
-use chl_lmir::{LMIRInstructionKind, LMIRPtrBinOp};
+use chl_lmir::LMIRInstructionKind;
+use chl_lmir::types::{LMIRIntegerType, LMIRType, LMIRTypeKind};
 use chl_mir::ty::interface::MTRegistry;
-use chl_mir::ty::layout::calculate_type_layout;
 use chl_mir::{MIRAggregateIntrinsic, MIRTarget, MIRTypeKind};
 
 use crate::context::FunctionContext;
@@ -65,28 +64,6 @@ pub(super) fn lower(context: &mut FunctionContext<'_, '_>, op: &MIRAggregateIntr
             let (offset, _, _) = member_location(context, *struct_ty, *field);
             let base = read(context, base);
             let address = memory::offset(context, base, offset as i64);
-            write_target(context, out, address, None);
-        }
-        A::ArrayIndex {
-            out,
-            base,
-            index,
-            element_ty,
-        } => {
-            let base = read(context, base);
-            let index = read(context, index);
-            let stride = calculate_type_layout(context.types(), *element_ty).size();
-            let address = memory::temp(
-                context,
-                LMIRInstructionKind::PointerBinOp {
-                    op: LMIRPtrBinOp::ADD,
-                    ptr_type: context.ty(*element_ty),
-                    type_size: TypeSize::from(stride),
-                    left: base,
-                    right: index,
-                },
-                context.pointer(),
-            );
             write_target(context, out, address, None);
         }
         A::SumIndex { out, value, sum_ty } => {

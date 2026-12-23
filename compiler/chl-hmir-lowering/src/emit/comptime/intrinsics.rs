@@ -93,9 +93,7 @@ pub fn int(
             let value = int_value(value, span)?;
             Ok(value::float(context.env(), int::to_float(value, ty, *signed, width), result))
         }
-        IntOp::Cast {
-            value, sign_extend, ..
-        } => {
+        IntOp::Cast { value, sign_extend } => {
             let bits = int::bits(types::int_type(context.env(), value.ty()));
             let value = int_value(value, span)?;
             Ok(value::int(context.env(), int::extend(value, bits, *sign_extend), result))
@@ -133,7 +131,7 @@ pub fn float(
                 .map(|value| value::int(context.env(), value, result))
                 .map_err(|error| fault(span, error, "conversion"))
         }
-        FloatOp::Cast { value, .. } => {
+        FloatOp::Cast { value } => {
             let value = float_value(context, value, span)?;
             Ok(value::float(context.env(), value, result))
         }
@@ -188,7 +186,7 @@ pub fn pointer(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     match intrinsic {
-        PointerOp::ToInt { ptr, .. } => match value::as_int(ptr) {
+        PointerOp::ToInt { ptr } => match value::as_int(ptr) {
             Some(0) => Ok(value::int(context.env(), 0, result)),
             _ => unsupported(span, "converting this address to an integer"),
         },

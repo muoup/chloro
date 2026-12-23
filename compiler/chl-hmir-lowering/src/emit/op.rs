@@ -89,7 +89,6 @@ pub enum IntOp {
     },
     Cast {
         value: HMIRValue,
-        target: HMIRTypeID,
         sign_extend: bool,
     },
     ToPtr {
@@ -147,7 +146,6 @@ pub enum FloatOp {
     },
     Cast {
         value: HMIRValue,
-        target: HMIRTypeID,
     },
 }
 
@@ -171,7 +169,6 @@ pub enum PointerCompareOp {
 pub enum PointerOp {
     ToInt {
         ptr: HMIRValue,
-        target: HMIRTypeID,
     },
     Offset {
         op: PointerOffsetOp,
