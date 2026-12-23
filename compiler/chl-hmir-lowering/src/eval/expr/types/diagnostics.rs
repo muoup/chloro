@@ -107,40 +107,40 @@ fn argument_view(
     let generator = env
         .symbols()
         .resolve_definition(def)
-        .declarations()
+        .declarations
         .iter()
-        .find_map(|decl| match decl.kind() {
-            HMIRDefKind::Function(function) if function.def().is_some() => Some(function),
+        .find_map(|decl| match &decl.kind {
+            HMIRDefKind::Function(function) if function.def.is_some() => Some(function),
             _ => None,
         })?;
-    let body = generator.body();
-    let ty = aggregate(body, generator.def()?.root())?.ty;
+    let body = &generator.body;
+    let ty = aggregate(body, generator.def.as_ref()?.root)?.ty;
     let (HMIRExprTypeKind::Struct { fields, .. } | HMIRExprTypeKind::Union { fields, .. }) =
-        ty.kind()
+        &ty.kind
     else {
         return None;
     };
-    let HMIRExprKind::Type(callback) = operator_base(body, *fields.get(field)?.ty()) else {
+    let HMIRExprKind::Type(callback) = operator_base(body, fields.get(field)?.ty) else {
         return None;
     };
-    let HMIRExprTypeKind::Function { signature, .. } = callback.kind() else {
+    let HMIRExprTypeKind::Function { signature, .. } = &callback.kind else {
         return None;
     };
-    let HMIRExprKind::Local(local) = operator_base(body, *signature.params().get(parameter)?.ty())
+    let HMIRExprKind::Local(local) = operator_base(&body, signature.params.get(parameter)?.ty)
     else {
         return None;
     };
-    let index = generator.params().iter().position(|param| param == local)?;
+    let index = generator.params.iter().position(|param| param == local)?;
     value::as_type(args.get(index)?)
 }
 
 fn operator_base(body: &HMIRBodyContext, mut expr: HMIRExprID) -> &HMIRExprKind {
     loop {
-        let kind = body.expr(expr).kind();
+        let kind = &body.expr(expr).kind;
         let HMIRExprKind::Type(ty) = kind else {
-            return kind;
+            return &kind;
         };
-        expr = match ty.kind() {
+        expr = match &ty.kind {
             HMIRExprTypeKind::Staged(inner, _)
             | HMIRExprTypeKind::PointerTo { inner, .. }
             | HMIRExprTypeKind::ReferenceTo { inner, .. }

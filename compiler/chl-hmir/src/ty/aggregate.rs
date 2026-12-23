@@ -34,10 +34,10 @@ pub enum HMIRMoveSemantics {
 
 #[derive(Debug, Clone)]
 pub struct HMIRFieldDef<T> {
-    name: Option<CHLIdent>,
-    ty: T,
-    bit_width: Option<usize>,
-    has_payload: bool,
+    pub name: Option<CHLIdent>,
+    pub ty: T,
+    pub bit_width: Option<usize>,
+    pub has_payload: bool,
 }
 
 // Where a bitfield sits within the storage unit its reference addresses, in bits
@@ -102,10 +102,6 @@ impl<T> HMIRFieldDef<T> {
         }
     }
 
-    pub fn name(&self) -> Option<&CHLIdent> {
-        self.name.as_ref()
-    }
-
     pub fn payloadless(name: CHLIdent, void: T) -> Self {
         Self {
             name: Some(name),
@@ -113,18 +109,6 @@ impl<T> HMIRFieldDef<T> {
             bit_width: None,
             has_payload: false,
         }
-    }
-
-    pub fn has_payload(&self) -> bool {
-        self.has_payload
-    }
-
-    pub fn ty(&self) -> &T {
-        &self.ty
-    }
-
-    pub fn bit_width(&self) -> Option<usize> {
-        self.bit_width
     }
 
     pub fn map<U, E>(&self, ty: impl FnOnce(&T) -> Result<U, E>) -> Result<HMIRFieldDef<U>, E> {

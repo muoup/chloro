@@ -136,14 +136,14 @@ fn offset(
                 }
             }
             HMIRMemberStep::Index(index) => {
-                let index_span = body.expr(*index).span();
+                let index_span = &body.expr(*index).span;
                 let Some(element) = context.env().array_inner(current) else {
                     let mismatch = (
                         "offsetof subscript".into(),
                         "an array member".into(),
                         types::name(context.env(), current),
                     );
-                    return Err(hmir_error(index_span, &typecheck::TYPE_MISMATCH, mismatch));
+                    return Err(hmir_error(&index_span, &typecheck::TYPE_MISMATCH, mismatch));
                 };
                 let element_size = layout(context.env_mut(), element, span)?.size() as i128;
                 let value = eval_comptime(context, body, *index, Some(size_type))?;
@@ -152,7 +152,7 @@ fn offset(
                     value::as_int(&value),
                 ) else {
                     let subject = ("offsetof subscript".into(), "integer".into());
-                    return Err(hmir_error(index_span, &mir::EXPECTED_CONSTANT, subject));
+                    return Err(hmir_error(&index_span, &mir::EXPECTED_CONSTANT, subject));
                 };
 
                 let index = int::normalize(value, *int_type);
@@ -180,12 +180,12 @@ fn field(
     let field = aggregate::member_fields(context.env(), owner)
         .get(index)
         .ok_or_else(missing)?;
-    if field.bit_width().is_some() {
+    if field.bit_width.is_some() {
         let form = ("offsetof".into(), "bit-field member".into());
         return Err(hmir_error(span, &typecheck::INVALID_FORM, form));
     }
 
-    let field_ty = *field.ty();
+    let field_ty = field.ty;
     Ok((
         field_ty,
         member_layout(context.env_mut(), owner, index, span)?.0,

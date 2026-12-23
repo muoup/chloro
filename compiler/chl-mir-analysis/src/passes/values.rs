@@ -6,12 +6,7 @@ use chl_mir::{
     MIRInternalIntrinsic, MIRIntrinsic, MIRTarget, MIRValue,
     expr::visit::successors, immediate::MIRImmediate, ty::interface::MTRegistry,
 };
-use chl_tokens::TokenRange;
-
-use crate::{
-    framework::{environment::AnalysisEnvironment, pipeline::AnalysisPass},
-    log::log_analysis_error,
-};
+use crate::{framework::environment::AnalysisEnvironment, log::log_analysis_error};
 
 pub struct Values {
     known: FxHashMap<MIRBindable, i128>,
@@ -88,20 +83,15 @@ impl Values {
     }
 }
 
-impl AnalysisPass for Values {
-    fn applies_to(&self, env: &AnalysisEnvironment) -> bool {
-        env.function().prototype().signature.safe()
-    }
-
-    fn function_entry(&mut self, _: &AnalysisEnvironment) -> CHLResult<()> {
+impl Values {
+    pub(crate) fn function_entry(&mut self) {
         self.known.clear();
         self.reachable = true;
         self.blocks.clear();
         self.edges.clear();
-        Ok(())
     }
 
-    fn finish(&mut self, env: &AnalysisEnvironment) -> CHLResult<()> {
+    pub(crate) fn finish(&mut self, env: &AnalysisEnvironment) -> CHLResult<()> {
         let body = env.body();
         for (id, block) in body.blocks() {
             let state = if id == body.entry() {
@@ -131,23 +121,23 @@ impl AnalysisPass for Values {
                         ),
                     );
                 }
-                self.analyze_instruction(env, instruction)?;
+                self.analyze_instruction(env, instruction);
             }
         }
         Ok(())
     }
 
-    fn analyze_instruction(
+    pub(crate) fn analyze_instruction(
         &mut self,
         env: &AnalysisEnvironment,
         instruction: &MIRInstruction,
-    ) -> CHLResult<()> {
+    ) {
         if !self.reachable {
             self.edges = successors(instruction)
                 .into_iter()
                 .map(|target| (target.block, None))
                 .collect();
-            return Ok(());
+            return;
         }
         match &instruction.kind {
             MIRInstructionKind::Invalidate { place, .. } => {
@@ -197,15 +187,9 @@ impl AnalysisPass for Values {
         {
             self.edges[usize::from(value != 0)].1 = None;
         }
-        Ok(())
     }
 
-    fn merge(
-        &mut self,
-        _: &AnalysisEnvironment,
-        other: MIRBasicBlockID,
-        _: &TokenRange,
-    ) -> CHLResult<bool> {
+    pub(crate) fn merge(&mut self, other: MIRBasicBlockID) -> bool {
         let mut changed = false;
         for (_, incoming) in self.edges.iter().filter(|(block, _)| *block == other) {
             match (self.blocks.get_mut(&other), incoming) {
@@ -225,13 +209,12 @@ impl AnalysisPass for Values {
                 _ => {}
             }
         }
-        Ok(changed)
+        changed
     }
 
-    fn reload_block(&mut self, _: &AnalysisEnvironment, block: MIRBasicBlockID) -> CHLResult<()> {
+    pub(crate) fn reload_block(&mut self, block: MIRBasicBlockID) {
         let state = self.blocks.get(&block).cloned().flatten();
         self.reachable = state.is_some();
         self.known = state.unwrap_or_default();
-        Ok(())
     }
 }

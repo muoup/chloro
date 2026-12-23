@@ -11,7 +11,7 @@ pub trait HMIRTypeContext {
     fn resolve_type_id(&self, id: HMIRTypeID) -> &HMIRType;
 
     fn underlying(&self, id: HMIRTypeID) -> HMIRTypeID {
-        match self.resolve_type_id(id).kind() {
+        match &self.resolve_type_id(id).kind {
             HMIRTypeKind::Nominal(nominal) if !nominal.is_strong() => {
                 self.underlying(*nominal.inner())
             }
@@ -20,7 +20,7 @@ pub trait HMIRTypeContext {
     }
 
     fn representation(&self, id: HMIRTypeID) -> HMIRTypeID {
-        match self.resolve_type_id(id).kind() {
+        match &self.resolve_type_id(id).kind {
             HMIRTypeKind::Nominal(nominal) => self.representation(*nominal.inner()),
             _ => id,
         }
@@ -29,14 +29,14 @@ pub trait HMIRTypeContext {
     fn strong_id(&self, id: HMIRTypeID) -> Option<HMIRTypeID> {
         let base = self.underlying(id);
         matches!(
-            self.resolve_type_id(base).kind(),
+            &self.resolve_type_id(base).kind,
             HMIRTypeKind::Nominal(HMIRNominal::Strong(_))
         )
         .then_some(base)
     }
 
     fn resolve_kind(&self, id: HMIRTypeID) -> &HMIRTypeKind {
-        self.resolve_type_id(self.representation(id)).kind()
+        &self.resolve_type_id(self.representation(id)).kind
     }
 
     fn pointer_inner(&self, ty: HMIRTypeID) -> Option<HMIRTypeID> {
@@ -111,16 +111,16 @@ pub trait HMIRTypeContext {
 
     fn qualifiers(&self, ty: HMIRTypeID) -> HMIRTypeQualifiers {
         let resolved = self.resolve_type_id(ty);
-        match resolved.kind() {
+        match &resolved.kind {
             HMIRTypeKind::Nominal(nominal) => {
-                resolved.qualifiers().apply(self.qualifiers(*nominal.inner()))
+                resolved.qualifiers.apply(self.qualifiers(*nominal.inner()))
             }
-            _ => resolved.qualifiers(),
+            _ => resolved.qualifiers,
         }
     }
 
     fn alignment(&self, ty: HMIRTypeID) -> Option<u64> {
-        match self.resolve_type_id(ty).kind() {
+        match &self.resolve_type_id(ty).kind {
             HMIRTypeKind::Nominal(HMIRNominal::Aligned { inner, alignment }) => {
                 Some(match self.alignment(*inner) {
                     Some(inner_align) => (*alignment).max(inner_align),
@@ -134,11 +134,11 @@ pub trait HMIRTypeContext {
 
     fn traits(&self, ty: HMIRTypeID) -> HMIRTypeTraits {
         let resolved = self.resolve_type_id(ty);
-        match resolved.kind() {
+        match &resolved.kind {
             HMIRTypeKind::Nominal(nominal) => {
-                resolved.traits().apply(self.traits(*nominal.inner()))
+                resolved.traits.apply(self.traits(*nominal.inner()))
             }
-            _ => *resolved.traits(),
+            _ => resolved.traits,
         }
     }
 

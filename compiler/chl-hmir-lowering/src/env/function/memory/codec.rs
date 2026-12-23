@@ -88,7 +88,7 @@ fn record_layout(
     };
     let mut input = Vec::with_capacity(fields.len());
     for field in fields {
-        let ty = *field.ty();
+        let ty = field.ty;
         let storage = match *env.resolve_kind(ty) {
             HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => {
                 MIRTypeLayout::new(0, layout(env, element, span)?.alignment())
@@ -101,8 +101,8 @@ fn record_layout(
             storage,
             explicit_align,
             field
-                .bit_width()
-                .map(|width| (width, field.name().is_some())),
+                .bit_width
+                .map(|width| (width, field.name.is_some())),
         ));
     }
     Ok(layout_fields(input.into_iter(), is_union, packed))
@@ -294,11 +294,11 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
         use Item::{Contextual, Immediate};
         match (self.env.resolve_kind(ty).clone(), value) {
             (HMIRTypeKind::Int(int), Immediate(HMIRImmValue::Int(value))) => {
-                image.put(offset, &value.to_le_bytes()[..int.width().bytes()]);
+                image.put(offset, &value.to_le_bytes()[..int.width.bytes()]);
             }
             (HMIRTypeKind::Float(float), Immediate(HMIRImmValue::Float(value))) => {
                 let value = f64::from(value);
-                match float.width() {
+                match float.width {
                     HMIRFloatWidth::F32 => image.put(offset, &(value as f32).to_le_bytes()),
                     HMIRFloatWidth::F64 => image.put(offset, &value.to_le_bytes()),
                 }
@@ -337,7 +337,7 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
             return Err(Fault::Opaque.error(self.span));
         };
         let tagged = matches!(kind, HMIRTypeKind::TaggedUnion { .. });
-        self.write(*fields[variant].ty(), payload, image, offset)?;
+        self.write(fields[variant].ty, payload, image, offset)?;
         if tagged {
             let tag = offset + record_layout(self.env, ty, self.span)?.1.size();
             image.put(tag, &[variant as u8]);
@@ -363,7 +363,7 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
                 let layouts = self::record_layout(self.env, ty, self.span)?.0;
                 for ((field, layout), item) in fields.iter().zip(layouts).zip(items) {
                     let Some(bitfield) = field_bitfield(layout) else {
-                        self.write(*field.ty(), item, image, offset + layout.offset())?;
+                        self.write(field.ty, item, image, offset + layout.offset())?;
                         continue;
                     };
                     let Item::Immediate(HMIRImmValue::Int(value)) = item else {
@@ -454,12 +454,12 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
         let ty = types::storage(self.env, ty, span);
         Ok(match self.env.resolve_kind(ty).clone() {
             HMIRTypeKind::Int(int) => {
-                let bytes = self.bytes(image, offset..offset + int.width().bytes())?;
+                let bytes = self.bytes(image, offset..offset + int.width.bytes())?;
                 HMIRImmValue::Int(integer(bytes, int))
             }
             HMIRTypeKind::Float(float) => {
-                let bytes = self.bytes(image, offset..offset + float.width().bytes())?;
-                let value = match float.width() {
+                let bytes = self.bytes(image, offset..offset + float.width.bytes())?;
+                let value = match float.width {
                     HMIRFloatWidth::F32 => f32::from_le_bytes(bytes.try_into().unwrap()) as f64,
                     HMIRFloatWidth::F64 => f64::from_le_bytes(bytes.try_into().unwrap()),
                 };
@@ -482,11 +482,11 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
                 let mut items = Vec::with_capacity(fields.len());
                 for (field, layout) in fields.iter().zip(layouts) {
                     let Some(bitfield) = field_bitfield(layout) else {
-                        let field_value = self.read(*field.ty(), image, offset + layout.offset());
+                        let field_value = self.read(field.ty, image, offset + layout.offset());
                         items.push(HMIRValue::new(
-                            *field.ty(),
+                            field.ty,
                             field_value.map_err(|error| {
-                                if let Some(name) = field.name()
+                                if let Some(name) = &field.name
                                     && error.code() == mir::COMPTIME_INVALID_ACCESS.code
                                 {
                                     error.with_note(format!("while reading field '{name}'"), None)
@@ -500,9 +500,9 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
                     let (window, bitfield) = bitfield_window(bitfield);
                     let base = offset + layout.offset();
                     let bytes = self.bytes(image, base + window.start..base + window.end)?;
-                    let int = types::int_type(self.env, *field.ty());
+                    let int = types::int_type(self.env, field.ty);
                     items.push(HMIRValue::new(
-                        *field.ty(),
+                        field.ty,
                         HMIRImmValue::Int(bits(bytes, int::signed(int), bitfield)),
                     ));
                 }
@@ -512,7 +512,7 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
                 let capacity = layout(self.env, ty, span)?.size();
                 let mut members = Vec::with_capacity(fields.len());
                 for (variant, field) in fields.iter().enumerate() {
-                    let size = layout(self.env, *field.ty(), span)?.size();
+                    let size = layout(self.env, field.ty, span)?.size();
                     if size <= capacity {
                         members.push((size, variant));
                     }
@@ -526,11 +526,11 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
                         continue;
                     }
                     let preserving = std::mem::replace(&mut self.preserving_addresses, true);
-                    let result = self.read(*fields[variant].ty(), image, offset);
+                    let result = self.read(fields[variant].ty, image, offset);
                     self.preserving_addresses = preserving;
                     match result {
                         Ok(payload) => {
-                            let payload = HMIRValue::new(*fields[variant].ty(), payload);
+                            let payload = HMIRValue::new(fields[variant].ty, payload);
                             return Ok(union(variant, payload));
                         }
                         Err(error) => {
@@ -543,8 +543,8 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
             HMIRTypeKind::TaggedUnion { fields } => {
                 let variant = self.discriminant(ty, image, offset)?;
                 let payload = HMIRValue::new(
-                    *fields[variant].ty(),
-                    self.read(*fields[variant].ty(), image, offset)?,
+                    fields[variant].ty,
+                    self.read(fields[variant].ty, image, offset)?,
                 );
                 return Ok(union(variant, payload));
             }

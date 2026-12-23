@@ -36,7 +36,7 @@ pub fn int(env: &HMIREnvironment, value: i128, ty: HMIRTypeID) -> HMIRValue {
 }
 
 pub fn float(env: &HMIREnvironment, value: f64, ty: HMIRTypeID) -> HMIRValue {
-    let value = comptime::float::round(value, types::float_type(env, ty).width());
+    let value = comptime::float::round(value, types::float_type(env, ty).width);
     HMIRValue::new(ty, HMIRImmValue::Float(FloatWrapper::from(value)))
 }
 

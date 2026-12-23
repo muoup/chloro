@@ -235,10 +235,21 @@ fn lower_staged_type<'a>(
     }
     let params = params
         .into_iter()
-        .map(|param| Ok(HMIRFnParam::new(false, lower_type(context, param)?)))
+        .map(|param| {
+            Ok(HMIRFnParam {
+                comptime: false,
+                ty: lower_type(context, param)?,
+            })
+        })
         .collect::<CHLResult<_>>()?;
     let stage = HMIRFunctionStage::Comptime;
-    let signature = HMIRFnSignature::new(stage, params, result, false, HMIRContract::default());
+    let signature = HMIRFnSignature {
+        stage,
+        params,
+        return_type: result,
+        variadic: false,
+        contract: HMIRContract::default(),
+    };
 
     let kind = HMIRExprTypeKind::Function { signature, decays: false };
     Ok(context.type_ref(kind, span))
@@ -259,7 +270,10 @@ fn lower_function_type<'a>(
                 );
             }
             let ty = lower_type(context, &param.ty)?;
-            Ok(HMIRFnParam::new(param.comptime, ty))
+            Ok(HMIRFnParam {
+                comptime: param.comptime,
+                ty,
+            })
         })
         .collect::<CHLResult<_>>()?;
     let return_type = lower_return_type(context, prototype)?;
@@ -269,13 +283,13 @@ fn lower_function_type<'a>(
         HMIRFunctionStage::Runtime
     };
 
-    Ok(HMIRFnSignature::new(
+    Ok(HMIRFnSignature {
         stage,
         params,
         return_type,
-        prototype.var_args,
-        HMIRContract::default(),
-    ))
+        variadic: prototype.var_args,
+        contract: HMIRContract::default(),
+    })
 }
 
 fn lower_fields<'a>(

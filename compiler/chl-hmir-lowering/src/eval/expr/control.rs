@@ -97,7 +97,7 @@ fn branch(
 ) -> EvalResult<Evaluation<HMIRValue>> {
     match context.context() {
         FnContext::Comptime(_) => {
-            let condition = eval_truthy(context, body, body.expr(condition).span(), condition)?.ready()?;
+            let condition = eval_truthy(context, body, &body.expr(condition).span, condition)?.ready()?;
 
             match (comptime_truth(&condition), else_branch) {
                 (true, Some(_)) => eval_scoped(context, body, then_branch, false, expected),
@@ -121,8 +121,8 @@ fn branch(
             };
 
             let declared = context.runtime().declared_places();
-            let cond_span = body.expr(condition).span();
-            let condition = eval_truthy(context, body, cond_span, condition)?.ready()?;
+            let cond_span = &body.expr(condition).span;
+            let condition = eval_truthy(context, body, &cond_span, condition)?.ready()?;
             emit::runtime::flow::branch(context, &condition, then_block, else_block, span)?;
 
             emit::runtime::flow::switch_to(context, then_block);

@@ -75,7 +75,7 @@ pub(crate) fn eval_return_operand(
         && let Some(aggregate) = types::aggregate(body, value)
     {
         let ty = types::define_aggregate(context, body, aggregate, Some(reserved))?;
-        return deduce::type_result(context, ty, body.expr(value).span());
+        return deduce::type_result(context, ty, &body.expr(value).span);
     }
     eval_expected(context, body, value, context.return_type())
 }
@@ -216,7 +216,7 @@ fn return_type(
     let Some(signature) = context.signature() else {
         return Err(hmir_error(span, &catalogue::mir::COMPTIME_CONTROL_ESCAPE, ()).into());
     };
-    eval_type(context, body, *signature.return_type())
+    eval_type(context, body, signature.return_type)
 }
 
 // Always stops evaluation: a runtime return diverges, and a comptime return carries its value to the caller

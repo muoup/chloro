@@ -20,13 +20,13 @@ pub(crate) struct TypeStore {
 impl TypeStore {
     pub fn new() -> Self {
         let mut store = Self::default();
-        let void = HMIRType::new(
-            HMIRTypeKind::Void,
-            HMIRTypeQualifiers::default(),
-            HMIRTypeTraits::default(),
-            TokenRange::Internal,
-            None,
-        );
+        let void = HMIRType {
+            kind: HMIRTypeKind::Void,
+            qualifiers: HMIRTypeQualifiers::default(),
+            traits: HMIRTypeTraits::default(),
+            decl_span: TokenRange::Internal,
+            debug_name: None,
+        };
         store.intern(void);
         store
     }
@@ -52,7 +52,7 @@ impl TypeStore {
     }
 
     pub fn intern(&mut self, ty: HMIRType) -> HMIRTypeID {
-        let key = key::key(ty.kind(), ty.qualifiers(), *ty.traits());
+        let key = key::key(&ty.kind, ty.qualifiers, ty.traits);
         if let Some(&id) = self.interned.get(&key) {
             return id;
         }
@@ -72,9 +72,9 @@ impl TypeStore {
         let id = self.insert_interned(key, ty);
         if let Some(canonical) = canonical {
             let canonical_key = key::key(
-                canonical.kind(),
-                canonical.qualifiers(),
-                *canonical.traits(),
+                &canonical.kind,
+                canonical.qualifiers,
+                canonical.traits,
             );
             let identity = match self.interned.get(&canonical_key) {
                 Some(&identity) => identity,

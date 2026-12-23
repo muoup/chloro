@@ -11,10 +11,10 @@ pub(crate) fn force(env: &mut HMIREnvironment, ty: HMIRTypeID) -> CHLResult<()> 
     if let Some(def) = env.resolver_mut().pending.remove(&ty) {
         symbol::complete(env, def, ty)?;
     }
-    match *env.resolve_type_id(ty).kind() {
+    match &env.resolve_type_id(ty).kind {
         HMIRTypeKind::Nominal(nominal) => force(env, *nominal.inner()),
         HMIRTypeKind::Array { element, .. }
-        | HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => force(env, element),
+        | HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => force(env, *element),
         _ => Ok(()),
     }
 }

@@ -96,10 +96,10 @@ pub(crate) fn bind(
 ) -> CHLResult<bool> {
     let ty = context.env().referent(source.ty());
     let local_info = body.local(local);
-    let reference = match body.expr(local_info.ty()).kind() {
-        HMIRExprKind::Type(declared) => match declared.kind() {
+    let reference = match &body.expr(local_info.ty).kind {
+        HMIRExprKind::Type(declared) => match &declared.kind {
             HMIRExprTypeKind::ReferenceTo { inner, .. } => Some(
-                matches!(body.expr(*inner).kind(), HMIRExprKind::Type(inner) if inner.qualifiers().constant),
+                matches!(&body.expr(*inner).kind, HMIRExprKind::Type(inner) if inner.qualifiers.constant),
             ),
             _ => None,
         },
@@ -107,7 +107,10 @@ pub(crate) fn bind(
     };
     if !owned && reference.is_none() && (context.env().is_nodrop(ty) || context.env().is_nocopy(ty))
     {
-        let name = local_info.name().map_or_else(|| "this binding".into(), ToString::to_string);
+        let name = local_info
+            .name
+            .as_ref()
+            .map_or_else(|| "this binding".into(), ToString::to_string);
         return Err(hmir_error(span, &typecheck::BINDING_BEHIND_REFERENCE, name));
     }
     let (value, binding_ty) = match reference {
@@ -129,7 +132,7 @@ pub(crate) fn bind(
             (coerce::implicit::standard(context, value, ty, span)?, ty)
         }
     };
-    let destination = emit::storage::allocate(context, binding_ty, local_info.name().cloned(), span)?;
+    let destination = emit::storage::allocate(context, binding_ty, local_info.name.clone(), span)?;
     storage::initialize(context, &destination, Some(&value), span)?;
     emit::storage::bind_local(context, local, destination);
     Ok(reference.is_none())

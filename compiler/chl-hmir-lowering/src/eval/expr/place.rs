@@ -178,7 +178,7 @@ fn eval_adopt(
 
 // The operand of an '@adopt' initializer, and whether an '@unsafe' wraps the adoption
 pub(crate) fn adoption(body: &HMIRBodyContext, expr: HMIRExprID) -> Option<(HMIRExprID, bool)> {
-    match body.expr(expr).kind() {
+    match &body.expr(expr).kind {
         HMIRExprKind::Op(HMIROp::OwnershipOp(HMIROwnershipOp::Adopt(operand))) => {
             Some((*operand, false))
         }
@@ -238,7 +238,7 @@ pub(crate) fn adopt(
             );
             return Err(hmir_error(span, &typecheck::TYPE_MISMATCH, mismatch).into());
         }
-        let name = body.local(local).name().cloned();
+        let name = body.local(local).name.clone();
         let storage = emit::storage::adopt(context, ty, name, &source, span)?;
         emit::storage::bind_local(context, local, storage);
         Ok(Evaluation::Ready(value::unit(context.env())))
@@ -267,7 +267,7 @@ fn require_local(
     span: &TokenRange,
     operation: &str,
 ) -> CHLResult<HMIRLocalID> {
-    match body.expr(operand).kind() {
+    match &body.expr(operand).kind {
         HMIRExprKind::Local(local) => Ok(*local),
         _ => Err(hmir_error(
             span,

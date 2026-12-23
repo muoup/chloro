@@ -186,7 +186,7 @@ pub(crate) fn integer(
     span: &TokenRange,
 ) -> HMIRTypeID {
     match context.env().resolve_kind(ty) {
-        HMIRTypeKind::Int(int) if int.width() < HMIRIntWidth::I32 && context.env().strong_id(ty).is_none() => {
+        HMIRTypeKind::Int(int) if int.width < HMIRIntWidth::I32 && context.env().strong_id(ty).is_none() => {
             types::int(context.env_mut(), HMIRIntWidth::I32, true, span)
         }
         _ => ty,
@@ -200,8 +200,10 @@ pub(super) fn argument(
     span: &TokenRange,
 ) -> HMIRTypeID {
     match context.env().resolve_kind(ty) {
-        HMIRTypeKind::Float(float) if float.width() < HMIRFloatWidth::F64 => {
-            let kind = HMIRTypeKind::Float(HMIRFloatType::new(HMIRFloatWidth::F64));
+        HMIRTypeKind::Float(float) if float.width < HMIRFloatWidth::F64 => {
+            let kind = HMIRTypeKind::Float(HMIRFloatType {
+                width: HMIRFloatWidth::F64,
+            });
             types::realize(context.env_mut(), kind, span)
         }
         _ => integer(context, ty, span),
@@ -227,16 +229,18 @@ pub(crate) fn common(
     );
     match kinds {
         (HMIRTypeKind::Float(left), HMIRTypeKind::Float(right)) => {
-            let kind = HMIRTypeKind::Float(HMIRFloatType::new(left.width().max(right.width())));
+            let kind = HMIRTypeKind::Float(HMIRFloatType {
+                width: left.width.max(right.width),
+            });
             Some(types::realize(context.env_mut(), kind, span))
         }
         (HMIRTypeKind::Float(_), HMIRTypeKind::Int(_)) => Some(lhs),
         (HMIRTypeKind::Int(_), HMIRTypeKind::Float(_)) => Some(rhs),
         (HMIRTypeKind::Int(left), HMIRTypeKind::Int(right)) => {
-            let (width, signed) = match left.width().cmp(&right.width()) {
-                Ordering::Equal => (left.width(), left.signed() && right.signed()),
-                Ordering::Greater => (left.width(), left.signed()),
-                Ordering::Less => (right.width(), right.signed()),
+            let (width, signed) = match left.width.cmp(&right.width) {
+                Ordering::Equal => (left.width, left.signed && right.signed),
+                Ordering::Greater => (left.width, left.signed),
+                Ordering::Less => (right.width, right.signed),
             };
             Some(types::int(context.env_mut(), width, signed, span))
         }

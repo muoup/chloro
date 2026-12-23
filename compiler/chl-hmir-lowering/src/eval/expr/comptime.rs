@@ -34,9 +34,9 @@ pub(crate) fn freeze(
     expr: HMIRExprID,
     expected: Option<HMIRTypeID>,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let span = body.expr(expr).span();
-    frozen(context, span, |child| {
-        evaluate(child, body, expr, expected, false, span)
+    let span = &body.expr(expr).span;
+    frozen(context, &span, |child| {
+        evaluate(child, body, expr, expected, false, &span)
     })
 }
 
@@ -61,9 +61,9 @@ pub(crate) fn explicit(
             exit => exit,
         })
     };
-    let inner_span = body.expr(expr).span();
-    let result = frozen(context, inner_span, |child| {
-        evaluate(child, body, expr, expected, true, inner_span)
+    let inner_span = &body.expr(expr).span;
+    let result = frozen(context, &inner_span, |child| {
+        evaluate(child, body, expr, expected, true, &inner_span)
     });
     Ok(match annotate(result)? {
         Evaluation::Incomplete(pending) => {
@@ -221,11 +221,11 @@ pub(crate) fn independent(
         let unit = context.unit(source);
         let body = unit.body(local.body()).expect("a captured local has a body");
         let local = body.local(local);
-        let note = match local.name() {
+        let note = match &local.name {
             Some(name) => format!("runtime binding '{name}' captured here"),
             None => "runtime binding captured here".into(),
         };
-        error.with_note(note, Some(local.span()))
+        error.with_note(note, Some(&local.span))
     })
 }
 

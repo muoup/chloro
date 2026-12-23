@@ -24,19 +24,19 @@ pub(crate) fn lower<'hmir>(
     function: &HMIRFunction,
     template: Option<(MIRFunctionID, &[HMIRValue])>,
 ) -> CHLResult<()> {
-    let body = function.body();
+    let body = &function.body;
     let def = function
-        .def()
+        .def.as_ref()
         .expect("Runtime function lowered without a definition");
-    let span = body.expr(def.root()).span();
+    let span = &body.expr(def.root).span;
 
     let (prototype, signature) = match template {
         Some((generated, comptime_bindings)) => (
             env.module().function(generated).prototype().clone(),
-            call::dependent::signature(env, id, function, comptime_bindings, span)?,
+            call::dependent::signature(env, id, function, comptime_bindings, &span)?,
         ),
         None => (
-            lower_prototype(env, id, span)?,
+            lower_prototype(env, id, &span)?,
             symbol::signature(env, id)?,
         ),
     };
@@ -49,9 +49,9 @@ pub(crate) fn lower<'hmir>(
     let runtime = FnContext::Runtime(Box::new(RuntimeContext::new(prototype, brand)));
     let mut context = LocalLoweringContext::new(env, Some(function.signature()), runtime)
         .sourced(id.brand())
-        .with_return_type(*signature.return_type());
+        .with_return_type(signature.return_type);
 
-    for name in def.address_labels() {
+    for name in &def.address_labels {
         let runtime = context.runtime_mut();
         let block = runtime.label(name);
         runtime
@@ -61,8 +61,8 @@ pub(crate) fn lower<'hmir>(
     let root = emit::open_scope(&mut context);
     let scopes = context.runtime_mut().scopes_mut();
     scopes.control_mut(root).set_return(id.brand());
-    let completion = definition(&mut context, id, function, &signature, comptime_bindings, span);
-    emit::close_scope(&mut context, span);
+    let completion = definition(&mut context, id, function, &signature, comptime_bindings, &span);
+    emit::close_scope(&mut context, &span);
     flow::top(flow::catch_diverged(completion))?;
 
     let lowered = context.into_runtime().finish();
@@ -78,22 +78,22 @@ fn definition(
     comptime_bindings: &[HMIRValue],
     span: &TokenRange,
 ) -> EvalResult<flow::Evaluation<HMIRValue>> {
-    let body = function.body();
+    let body = &function.body;
     let mut comptime_bindings = comptime_bindings.iter();
-    for (param, local) in signature.params().iter().zip(function.params()) {
-        let bound = param.comptime().then(|| comptime_bindings.next()).flatten();
+    for (param, local) in signature.params.iter().zip(&function.params) {
+        let bound = param.comptime.then(|| comptime_bindings.next()).flatten();
         let value = match bound {
             Some(value) => value.clone(),
             None => {
                 let decl = body.local(*local);
-                let reference = types::reference(context.env_mut(), *param.ty(), None, decl.span());
-                runtime::storage::parameter(context, *param.ty(), decl.name().cloned(), decl.span())?
+                let reference = types::reference(context.env_mut(), param.ty, None, &decl.span);
+                runtime::storage::parameter(context, param.ty, decl.name.clone(), &decl.span)?
                     .with_ty(reference)
             }
         };
         emit::storage::bind_local(context, *local, value);
     }
-    contract::enter(context, function.params(), span)?;
+    contract::enter(context, &function.params, span)?;
 
     call::dependent::body(context, def, function)
 }

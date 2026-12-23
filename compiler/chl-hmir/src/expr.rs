@@ -17,8 +17,8 @@ pub mod op;
 
 #[derive(Debug, Clone)]
 pub struct HMIRExpr {
-    kind: HMIRExprKind,
-    span: TokenRange,
+    pub kind: HMIRExprKind,
+    pub span: TokenRange,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -123,23 +123,5 @@ impl HMIRExprID {
 
     pub const fn index(self) -> usize {
         self.index as usize
-    }
-}
-
-impl HMIRExpr {
-    pub fn new(kind: HMIRExprKind, span: TokenRange) -> Self {
-        Self { kind, span }
-    }
-
-    pub fn kind(&self) -> &HMIRExprKind {
-        &self.kind
-    }
-
-    pub fn kind_mut(&mut self) -> &mut HMIRExprKind {
-        &mut self.kind
-    }
-
-    pub fn span(&self) -> &TokenRange {
-        &self.span
     }
 }

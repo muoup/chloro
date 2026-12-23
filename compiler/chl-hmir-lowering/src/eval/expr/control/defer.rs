@@ -43,8 +43,8 @@ pub(super) fn eval_defer(
         let invalid = ("'defer'".into(), "a deferred expression".into());
         return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, invalid).into());
     }
-    let operand_span = body.expr(operand).span();
-    let mut child = deduce::detached(context, false, true, operand_span)?;
+    let operand_span = &body.expr(operand).span;
+    let mut child = deduce::detached(context, false, true, &operand_span)?;
     let operand_span = operand_span.clone();
     match flow::catch(deferred(&mut child, body, operand), move |_| {
         Err(hmir_error(&operand_span, &typecheck::DEFER_FALLTHROUGH, ()).into())
@@ -119,12 +119,12 @@ fn deferred(
     expr: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let node = body.expr(expr);
-    match node.kind() {
+    match &node.kind {
         HMIRExprKind::Block {
             statements,
             scoped: true,
             ..
-        } => eval_block(context, body, node.span(), statements, true, false, None),
+        } => eval_block(context, body, &node.span, &statements, true, false, None),
         _ => eval_scoped(context, body, expr, false, None),
     }
 }

@@ -34,7 +34,7 @@ pub(crate) fn contextuality(env: &HMIREnvironment, ty: HMIRTypeID) -> Contextual
         | HMIRTypeKind::Union { fields, .. }
         | HMIRTypeKind::TaggedUnion { fields } => fields
             .iter()
-            .map(|field| contextuality(env, *field.ty()))
+            .map(|field| contextuality(env, field.ty))
             .fold(Contextuality::Independent, Contextuality::max),
         _ => Contextuality::Independent,
     };
@@ -57,12 +57,12 @@ pub(crate) fn runtime_function(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
     let HMIRTypeKind::Function { signature, .. } = env.resolve_kind(ty) else {
         return false;
     };
-    signature.stage() != HMIRFunctionStage::Comptime
+    signature.stage != HMIRFunctionStage::Comptime
         && !signature
-            .params()
+            .params
             .iter()
-            .any(|param| param.comptime() || comptime_only(env, *param.ty()))
-        && !comptime_only(env, *signature.return_type())
+            .any(|param| param.comptime || comptime_only(env, param.ty))
+        && !comptime_only(env, signature.return_type)
 }
 
 pub(crate) fn require_runtime(

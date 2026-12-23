@@ -36,17 +36,17 @@ pub(crate) fn lower_signature(
     span: &TokenRange,
 ) -> CHLResult<MIRFnSignature> {
     let params = signature
-        .params()
+        .params
         .iter()
-        .map(|param| Ok(MIRFnParam::new(None, lower_type(env, *param.ty(), span)?)))
+        .map(|param| Ok(MIRFnParam::new(None, lower_type(env, param.ty, span)?)))
         .collect::<CHLResult<_>>()?;
-    let return_type = lower_type(env, *signature.return_type(), span)?;
+    let return_type = lower_type(env, signature.return_type, span)?;
 
     Ok(MIRFnSignature::new(
         params,
         return_type,
-        signature.is_variadic(),
-        signature.contract().is_safe(),
+        signature.variadic,
+        signature.contract.safe,
     ))
 }
 
@@ -63,8 +63,8 @@ pub(crate) fn lower_prototype(
 
     if !types::runtime_function(env, env.referent(value.ty())) {
         let source = env.symbols().resolve_definition(def);
-        if let HMIRDefKind::Function(function) = declaration::canonical(source).kind()
-            && function.signature().stage() == HMIRFunctionStage::Runtime
+        if let HMIRDefKind::Function(function) = &declaration::canonical(source).kind
+            && function.signature().stage == HMIRFunctionStage::Runtime
         {
             return Err(hmir_error(
                 span,
@@ -264,7 +264,7 @@ fn lower_underlying(
         }
         HMIRTypeKind::Undefined(HMIRUndefined::Forward(Some(tag))) => {
             let undefined = MIRType::new(MIRTypeKind::Undefined(mir_tag(tag)));
-            let debug_name = env.resolve_type_id(ty).debug_name().map(str::to_string);
+            let debug_name = env.resolve_type_id(ty).debug_name.clone();
             return Ok(lower_named(env, ty, undefined, debug_name));
         }
         HMIRTypeKind::Nominal(_) => {
@@ -281,10 +281,10 @@ fn lower_underlying(
         }
         HMIRTypeKind::Str(None) => MIRTypeKind::Str,
         HMIRTypeKind::Int(int) => MIRTypeKind::Integer {
-            ty: mir_int(int.width()),
+            ty: mir_int(int.width),
         },
         HMIRTypeKind::Float(float) => MIRTypeKind::Float {
-            ty: mir_float(float.width()),
+            ty: mir_float(float.width),
         },
         HMIRTypeKind::PointerTo { inner, .. } => MIRTypeKind::PointerTo {
             inner: lower_pointee(env, inner, span)?,
@@ -354,20 +354,20 @@ fn lower_aggregate(
 ) -> CHLResult<MIRTypeID> {
     // An aggregate may refer to itself, so it is undefined while its fields lower
     let undefined = MIRType::new(MIRTypeKind::Undefined(tag));
-    let debug_name = env.resolve_type_id(ty).debug_name().map(str::to_string);
+    let debug_name = env.resolve_type_id(ty).debug_name.clone();
     let id = lower_named(env, ty, undefined, debug_name);
 
     let fields = fields
         .iter()
         .map(|field| {
-            let name = field.name().map(CHLIdent::as_string);
-            let ty = lower_type(env, *field.ty(), span)?;
+            let name = field.name.as_ref().map(CHLIdent::as_string);
+            let ty = lower_type(env, field.ty, span)?;
             let ty = match tag {
                 MIRUndefined::Struct => flexible(env, ty),
                 _ => ty,
             };
 
-            Ok(match field.bit_width() {
+            Ok(match field.bit_width {
                 Some(width) => MIRField::Bitfield {
                     name,
                     integer_type_id: ty,

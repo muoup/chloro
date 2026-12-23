@@ -58,7 +58,7 @@ pub fn module(input: ModuleSource, root: &Path, sources: &mut Sources) -> Option
         let Some(shown) = exported(def, file) else {
             continue;
         };
-        let Some((_, start, header_end)) = shown.span().source_bounds() else {
+        let Some((_, start, header_end)) = shown.span.source_bounds() else {
             continue;
         };
         let kind = kind(def);
@@ -127,19 +127,19 @@ fn exported<'a>(def: &'a HMIRDef, file: &Path) -> Option<&'a HMIRDeclaration> {
         return None;
     }
     let in_file = def
-        .declarations()
+        .declarations
         .iter()
         .filter(|declaration| {
             declaration
-                .span()
+                .span
                 .source_bounds()
                 .is_some_and(|(origin, ..)| origin == file)
         })
         .collect::<Vec<_>>();
     in_file
         .iter()
-        .any(|declaration| declaration.visibility() == VisibilityMode::Public)
-        .then(|| in_file.into_iter().min_by_key(|declaration| Reverse(declaration.role())))
+        .any(|declaration| declaration.visibility == VisibilityMode::Public)
+        .then(|| in_file.into_iter().min_by_key(|declaration| Reverse(declaration.role)))
         .flatten()
 }
 
@@ -148,9 +148,9 @@ fn kind(def: &HMIRDef) -> ItemKind {
         return ItemKind::Type;
     }
     let function = def
-        .declarations()
+        .declarations
         .iter()
-        .any(|declaration| matches!(declaration.kind(), HMIRDefKind::Function(_)));
+        .any(|declaration| matches!(declaration.kind, HMIRDefKind::Function(_)));
     match function {
         true => ItemKind::Function,
         false => ItemKind::Global,
@@ -159,16 +159,16 @@ fn kind(def: &HMIRDef) -> ItemKind {
 
 // The definition's doc comment, or else the first a declaration has
 pub fn doc(def: &HMIRDef, sources: &mut Sources) -> Option<String> {
-    let mut declarations = def.declarations().iter().collect::<Vec<_>>();
-    declarations.sort_by_key(|declaration| Reverse(declaration.role()));
+    let mut declarations = def.declarations.iter().collect::<Vec<_>>();
+    declarations.sort_by_key(|declaration| Reverse(declaration.role));
     declarations.into_iter().find_map(|declaration| {
-        let (file, start, _) = declaration.span().source_bounds()?;
+        let (file, start, _) = declaration.span.source_bounds()?;
         comment::leading(sources.get(file)?, start)
     })
 }
 
 fn item_name(def: &HMIRDef, module: &NamespacePath) -> String {
-    let name = def.name();
+    let name = &def.name;
     let namespace = name.namespace.clone();
     let relative = namespace.clone().strip_prefix(module).unwrap_or(namespace);
     relative
@@ -184,12 +184,12 @@ fn unknown_parameters<'a>(
     declaration: &HMIRDeclaration,
     doc: &'a DocComment,
 ) -> impl Iterator<Item = &'a str> {
-    let names = match declaration.kind() {
+    let names = match &declaration.kind {
         HMIRDefKind::Function(function) => function
-            .prototype()
-            .params()
+            .prototype
+            .params
             .iter()
-            .filter_map(|param| param.name().map(|name| name.as_str().to_string()))
+            .filter_map(|param| param.name.as_ref().map(|name| name.as_str().to_string()))
             .collect(),
         _ => Vec::new(),
     };

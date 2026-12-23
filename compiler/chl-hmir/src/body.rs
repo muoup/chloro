@@ -59,53 +59,16 @@ pub struct HMIRBodyContext {
 
 #[derive(Debug, Clone)]
 pub struct HMIRLocal {
-    name: Option<CHLIdent>,
-    ty: HMIRExprID,
-    span: TokenRange,
+    pub name: Option<CHLIdent>,
+    pub ty: HMIRExprID,
+    pub span: TokenRange,
 
-    comptime: bool,
+    pub comptime: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct HMIRHole {
-    span: TokenRange,
-}
-
-impl HMIRLocal {
-    pub fn new(name: Option<CHLIdent>, ty: HMIRExprID, span: TokenRange, comptime: bool) -> Self {
-        Self {
-            name,
-            ty,
-            span,
-            comptime,
-        }
-    }
-
-    pub fn name(&self) -> Option<&CHLIdent> {
-        self.name.as_ref()
-    }
-
-    pub fn ty(&self) -> HMIRExprID {
-        self.ty
-    }
-
-    pub fn span(&self) -> &TokenRange {
-        &self.span
-    }
-
-    pub fn comptime(&self) -> bool {
-        self.comptime
-    }
-}
-
-impl HMIRHole {
-    pub fn new(span: TokenRange) -> Self {
-        Self { span }
-    }
-
-    pub fn span(&self) -> &TokenRange {
-        &self.span
-    }
+    pub span: TokenRange,
 }
 
 impl Default for HMIRBodyContext {
@@ -161,18 +124,18 @@ impl HMIRBodyContext {
     }
 
     pub fn is_staged_type(&self, id: HMIRExprID) -> bool {
-        matches!(self.expr(id).kind(), HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Staged(..)))
+        matches!(self.expr(id).kind, HMIRExprKind::Type(ref ty) if matches!(ty.kind, HMIRExprTypeKind::Staged(..)))
     }
 
     pub fn is_polymorphic_type(&self, id: HMIRExprID) -> bool {
-        matches!(self.expr(id).kind(), HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Type(DeclaredContextuality::Implicit) | HMIRExprTypeKind::Staged(_, DeclaredContextuality::Implicit)))
+        matches!(self.expr(id).kind, HMIRExprKind::Type(ref ty) if matches!(ty.kind, HMIRExprTypeKind::Type(DeclaredContextuality::Implicit) | HMIRExprTypeKind::Staged(_, DeclaredContextuality::Implicit)))
     }
 
     // Whether the expression is the type 'type' itself
     pub fn is_type_kind(&self, id: HMIRExprID) -> bool {
         matches!(
-            self.expr(id).kind(),
-            HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Type(_))
+            self.expr(id).kind,
+            HMIRExprKind::Type(ref ty) if matches!(ty.kind, HMIRExprTypeKind::Type(_))
         )
     }
 

@@ -69,7 +69,7 @@ pub(crate) fn eval_match(
 
     emit::open_scope(context);
     let (subject, dispatch) = if owned {
-        let name = body.local(local).name().cloned();
+        let name = body.local(local).name.clone();
         let storage = emit::storage::allocate(context, ty, name, span)?;
         storage::initialize(context, &storage, Some(&subject), span)?;
         emit::storage::bind_local(context, local, storage.clone());
@@ -95,7 +95,7 @@ pub(crate) fn eval_match(
             Some(index) => blocks[index],
             None => emit::runtime::flow::block(context, "match.unreachable"),
         };
-        let signed = matches!(context.env().resolve_kind(dispatch.ty()), HMIRTypeKind::Int(ty) if ty.signed());
+        let signed = matches!(context.env().resolve_kind(dispatch.ty()), HMIRTypeKind::Int(ty) if ty.signed);
         let branches = cases
             .iter()
             .zip(&blocks)
@@ -152,7 +152,7 @@ fn cases(
     let mut catchall = false;
     let mut cases = Vec::new();
     for (pattern, arm) in arms {
-        let arm_span = body.expr(*arm).span();
+        let arm_span = &body.expr(*arm).span;
         if catchall || variants.is_some_and(|count| covered.len() == count) {
             return Err(hmir_error(arm_span, &typecheck::UNREACHABLE_MATCH_ARM, ()));
         }
@@ -169,19 +169,19 @@ fn cases(
                 let value = eval_comptime(context, body, *expr, Some(dispatch_ty))?;
                 match value.kind() {
                     HMIRValueKind::Immediate(HMIRImmValue::Int(value)) => Some(*value),
-                    _ => return Err(hmir_error(arm_span, &typecheck::VALUE_PATTERN_CONSTANT, ())),
+                    _ => return Err(hmir_error(&arm_span, &typecheck::VALUE_PATTERN_CONSTANT, ())),
                 }
             }
             HMIRPattern::Float(_) => {
-                return Err(hmir_error(arm_span, &typecheck::FLOATING_CASE, ()));
+                return Err(hmir_error(&arm_span, &typecheck::FLOATING_CASE, ()));
             }
-            _ => return Err(hmir_error(arm_span, &typecheck::INVALID_PATTERN, ())),
+            _ => return Err(hmir_error(&arm_span, &typecheck::INVALID_PATTERN, ())),
         };
         let value = value.map(|value| int::normalize(value, integer));
         if let Some(value) = value
             && !covered.insert(value)
         {
-            return Err(hmir_error(arm_span, &typecheck::UNREACHABLE_MATCH_ARM, ()));
+            return Err(hmir_error(&arm_span, &typecheck::UNREACHABLE_MATCH_ARM, ()));
         }
         cases.push(value);
     }
@@ -192,7 +192,7 @@ fn cases(
                     .iter()
                     .enumerate()
                     .filter(|(index, _)| !covered.contains(&(*index as i128)))
-                    .filter_map(|(_, field)| field.name())
+                    .filter_map(|(_, field)| field.name.as_ref())
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
                     .join(", "),

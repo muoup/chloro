@@ -157,13 +157,13 @@ fn generated_view(
     let inner = types::view(env, inner);
     let canonical = types::identity(env, inner);
     let kind = HMIRTypeKind::Nominal(HMIRNominal::Qualified(inner));
-    let view = env.resolver_mut().types.alloc(HMIRType::new(
+    let view = env.resolver_mut().types.alloc(HMIRType {
         kind,
-        HMIRTypeQualifiers::default(),
-        HMIRTypeTraits::default(),
-        span.clone(),
-        Some(name),
-    ));
+        qualifiers: HMIRTypeQualifiers::default(),
+        traits: HMIRTypeTraits::default(),
+        decl_span: span.clone(),
+        debug_name: Some(name),
+    });
     env.resolver_mut().types.set_identity(view, canonical);
     env.resolver_mut().generated.origins.insert(view, (def, args));
     types::qualify::apply(env, view, qualifiers, alignment, traits, span)

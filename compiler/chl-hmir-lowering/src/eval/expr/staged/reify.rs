@@ -32,8 +32,8 @@ pub(crate) fn eval_reify(
     sig_expr: HMIRExprID,
     value_expr: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let sig_span = body.expr(sig_expr).span().clone();
-    if matches!(body.expr(sig_expr).kind(), HMIRExprKind::Hole(_)) {
+    let sig_span = body.expr(sig_expr).span.clone();
+    if matches!(&body.expr(sig_expr).kind, HMIRExprKind::Hole(_)) {
         let span = span.clone();
         let pending =
             Incomplete::synthesizing(context, &span.clone(), move |context, body, expected| {
@@ -88,16 +88,16 @@ fn build(
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let params: Vec<_> = signature
-        .params()
+        .params
         .iter()
         .map(|param| {
-            let ty = types::qualify::unqualified(context, *param.ty(), span);
+            let ty = types::qualify::unqualified(context, param.ty, span);
             lift(context.env_mut(), ty, span)
         })
         .collect::<CHLResult<Vec<_>>>()?;
     let result = code_type(
         context.env_mut(),
-        *signature.return_type(),
+        signature.return_type,
         if params.is_empty() {
             Contextuality::Independent
         } else {
@@ -136,16 +136,19 @@ pub(super) fn closure(
     quote: Quote,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let signature = HMIRFnSignature::new(
-        HMIRFunctionStage::Runtime,
-        params
+    let signature = HMIRFnSignature {
+        stage: HMIRFunctionStage::Runtime,
+        params: params
             .into_iter()
-            .map(|ty| HMIRFnParam::new(false, ty))
+            .map(|ty| HMIRFnParam {
+                comptime: false,
+                ty,
+            })
             .collect(),
-        result,
-        false,
-        HMIRContract::default(),
-    );
+        return_type: result,
+        variadic: false,
+        contract: HMIRContract::default(),
+    };
     let ty = types::callable(context.env_mut(), signature.clone(), span);
     let code = comptime::independent(
         context,
@@ -206,7 +209,7 @@ fn runtime_signature(
     if !types::runtime_function(env, candidate) {
         return Err(requirement(env, "a runtime function type", candidate, span));
     }
-    if signature.is_variadic() {
+    if signature.variadic {
         return Err(requirement(
             env,
             "a non-variadic function type",
@@ -232,16 +235,19 @@ fn synthesize(
             return Err(requirement(env, "a staged parameter type", param, span));
         };
         types::require_runtime(env, *inner, span)?;
-        runtime_params.push(HMIRFnParam::new(false, *inner));
+        runtime_params.push(HMIRFnParam {
+            comptime: false,
+            ty: *inner,
+        });
     }
     types::require_runtime(env, result, span)?;
-    Ok(HMIRFnSignature::new(
-        HMIRFunctionStage::Runtime,
-        runtime_params,
-        result,
-        false,
-        HMIRContract::default(),
-    ))
+    Ok(HMIRFnSignature {
+        stage: HMIRFunctionStage::Runtime,
+        params: runtime_params,
+        return_type: result,
+        variadic: false,
+        contract: HMIRContract::default(),
+    })
 }
 
 pub(crate) fn call_closure(

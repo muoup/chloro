@@ -15,7 +15,7 @@ impl Emitter<'_> {
             return temp;
         }
         let printer = self.printer;
-        match printer.body().expr(id).kind() {
+        match &printer.body().expr(id).kind {
             HMIRExprKind::Literal(_)
             | HMIRExprKind::Local(_)
             | HMIRExprKind::Def(_)
@@ -47,7 +47,7 @@ impl Emitter<'_> {
             }
             HMIRExprKind::Let { local, initializer } => {
                 let initializer = initializer.map(|initializer| {
-                    let comptime = printer.body().local(*local).comptime();
+                    let comptime = printer.body().local(*local).comptime;
                     self.comptime_scope(comptime, |emitter| emitter.atom(initializer))
                 });
                 let initializer = initializer.map(|value| format!(" = {value}"));
@@ -81,7 +81,7 @@ impl Emitter<'_> {
     }
 
     pub(super) fn stmt(&mut self, id: HMIRExprID) {
-        match self.printer.body().expr(id).kind() {
+        match &self.printer.body().expr(id).kind {
             HMIRExprKind::Literal(_)
             | HMIRExprKind::Local(_)
             | HMIRExprKind::Def(_)
@@ -116,7 +116,7 @@ impl Emitter<'_> {
 
     pub(super) fn region(&mut self, id: HMIRExprID, valued: bool) {
         let body = self.printer.body();
-        match body.expr(id).kind() {
+        match &body.expr(id).kind {
             HMIRExprKind::Block {
                 statements, yields, ..
             } => match (valued && !yields, statements.split_last()) {
@@ -135,13 +135,13 @@ impl Emitter<'_> {
 
     pub(super) fn is_block(&self, id: HMIRExprID) -> bool {
         matches!(
-            self.printer.body().expr(id).kind(),
+            self.printer.body().expr(id).kind,
             HMIRExprKind::Block { .. }
         )
     }
 
     pub(super) fn yield_atom(&mut self, id: HMIRExprID) {
-        match self.printer.body().expr(id).kind() {
+        match &self.printer.body().expr(id).kind {
             HMIRExprKind::Op(HMIROp::ControlOp(_)) => self.stmt(id),
             _ => {
                 let atom = self.atom(id);

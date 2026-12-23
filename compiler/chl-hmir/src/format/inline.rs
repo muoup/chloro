@@ -21,7 +21,7 @@ impl fmt::Display for HMIRExprID {
 
 impl BodyPrinter<'_> {
     pub(super) fn inline(&self, id: HMIRExprID) -> String {
-        match self.body().expr(id).kind() {
+        match &self.body().expr(id).kind {
             HMIRExprKind::Literal(literal) => {
                 fmt::from_fn(|f| write_literal(f, literal)).to_string()
             }
@@ -93,7 +93,7 @@ impl BodyPrinter<'_> {
         id: HMIRExprID,
         value: &mut dyn FnMut(HMIRExprID) -> String,
     ) -> String {
-        let HMIRExprKind::Op(op) = self.body().expr(id).kind() else {
+        let HMIRExprKind::Op(op) = &self.body().expr(id).kind else {
             return value(id);
         };
         match op {
@@ -121,7 +121,7 @@ impl BodyPrinter<'_> {
 
     fn place_base(&self, base: HMIRExprID, value: &mut dyn FnMut(HMIRExprID) -> String) -> String {
         let place = self.place_with(base, value);
-        match self.body().expr(base).kind() {
+        match &self.body().expr(base).kind {
             HMIRExprKind::Op(HMIROp::BuiltinOp(
                 HMIRBuiltinOp::Dereference(_) | HMIRBuiltinOp::AddressOf { .. },
             )) => {

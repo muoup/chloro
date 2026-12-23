@@ -132,7 +132,7 @@ fn narrow_cast(
                     from >= to
                         && (*to != PointerKind::Ref || alike(env, value.ty(), target, false))
                 }
-                (HMIRTypeKind::Int(from), HMIRTypeKind::Int(to)) => from.width() == to.width(),
+                (HMIRTypeKind::Int(from), HMIRTypeKind::Int(to)) => from.width == to.width,
                 _ => false,
             };
             if !compatible {
@@ -195,20 +195,20 @@ pub(crate) fn cast(
     let env = context.env();
     match (env.resolve_kind(value.ty()), env.resolve_kind(target)) {
         (HMIRTypeKind::Int(from), HMIRTypeKind::Int(_)) => {
-            let sign_extend = from.signed() && from.width() != HMIRIntWidth::I1;
+            let sign_extend = from.signed && from.width != HMIRIntWidth::I1;
             let cast = IntOp::Cast { value, sign_extend };
             intrinsics::int(context, &cast, target, span)
         }
         (HMIRTypeKind::Int(from), HMIRTypeKind::Float(_)) => {
-            let cast = IntOp::ToFloat { value, target, signed: from.signed() };
+            let cast = IntOp::ToFloat { value, target, signed: from.signed };
             intrinsics::int(context, &cast, target, span)
         }
         (HMIRTypeKind::Int(from), HMIRTypeKind::PointerTo { .. }) => {
-            let cast = IntOp::ToPtr { value, sign_extend: from.signed() };
+            let cast = IntOp::ToPtr { value, sign_extend: from.signed };
             intrinsics::int(context, &cast, target, span)
         }
         (HMIRTypeKind::Float(_), HMIRTypeKind::Int(to)) => {
-            let cast = FloatOp::ToInt { value, target, signed: to.signed() };
+            let cast = FloatOp::ToInt { value, target, signed: to.signed };
             intrinsics::float(context, &cast, target, span)
         }
         (HMIRTypeKind::Float(_), HMIRTypeKind::Float(_)) => {
@@ -299,7 +299,7 @@ fn truth(
     let ty = value.ty();
     let env = context.env();
     let zero = match env.resolve_kind(ty) {
-        HMIRTypeKind::Int(int) if int.width() == HMIRIntWidth::I1 => {
+        HMIRTypeKind::Int(int) if int.width == HMIRIntWidth::I1 => {
             return Ok(Coercion::Applied(value));
         }
         HMIRTypeKind::Int(_) => value::int(env, 0, ty),
@@ -439,7 +439,7 @@ fn qualified(env: &HMIREnvironment, from: HMIRTypeID, to: HMIRTypeID) -> bool {
 }
 
 fn is_char(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
-    matches!(env.resolve_kind(ty), HMIRTypeKind::Int(int) if int.width() == HMIRIntWidth::I8)
+    matches!(env.resolve_kind(ty), HMIRTypeKind::Int(int) if int.width == HMIRIntWidth::I8)
 }
 
 fn applied(
@@ -462,10 +462,10 @@ fn applied(
                 && let HMIRTypeKind::Struct { fields, .. }
                 | HMIRTypeKind::Union { fields, .. }
                 | HMIRTypeKind::TaggedUnion { fields } = env.resolve_kind(ty)
-                && let Some(field) = fields.iter().find(|field| types::contextual(env, *field.ty()))
-                && let Some(name) = field.name()
+                && let Some(field) = fields.iter().find(|field| types::contextual(env, field.ty))
+                && let Some(name) = &field.name
             {
-                let ty = types::name(env, *field.ty());
+                let ty = types::name(env, field.ty);
                 let note = format!(
                     "field '{name}' has contextual type '{ty}', so the enclosing type requires '+type'"
                 );

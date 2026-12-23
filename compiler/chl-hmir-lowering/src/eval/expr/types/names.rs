@@ -61,7 +61,7 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
 
     fn generated_name(&mut self, def: HMIRDefID, args: &[HMIRValue], defaults: &[usize]) -> String {
         let env = self.env;
-        let name = env.symbols().resolve_definition(def).name();
+        let name = &env.symbols().resolve_definition(def).name;
         let name = if self.expanded {
             name.to_string()
         } else {
@@ -83,7 +83,7 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
         let view = super::view(env, id);
         let underlying = env.underlying(view);
         let ty = env.resolve_type_id(underlying);
-        let base = match ty.kind() {
+        let base = match &ty.kind {
             _ if self.expanded
                 && let Some((def, args)) = env.resolver().generated.origin(view)
                 && self.active.insert(view) =>
@@ -92,8 +92,8 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
                 self.active.remove(&view);
                 name
             }
-            _ if let Some(name) = env.resolve_type_id(view).debug_name() => name.to_owned(),
-            _ if let Some(name) = ty.debug_name() => name.to_owned(),
+            _ if let Some(name) = &env.resolve_type_id(view).debug_name => name.clone(),
+            _ if let Some(name) = &ty.debug_name => name.clone(),
             HMIRTypeKind::Nominal(HMIRNominal::Strong(inner)) => {
                 format!("@strong#{} {}", underlying.index(), self.name(*inner))
             }
@@ -107,10 +107,10 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
             HMIRTypeKind::Str(None) => "str".into(),
             HMIRTypeKind::Int(int) => format!(
                 "{}{}",
-                if int.signed() { "i" } else { "u" },
-                int.width().bytes() * 8
+                if int.signed { "i" } else { "u" },
+                int.width.bytes() * 8
             ),
-            HMIRTypeKind::Float(float) => format!("f{}", float.width().bytes() * 8),
+            HMIRTypeKind::Float(float) => format!("f{}", float.width.bytes() * 8),
             HMIRTypeKind::PointerTo { inner, kind } => {
                 format!("{}{}", self.name(*inner), kind.spelling())
             }
@@ -146,7 +146,7 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
             HMIRTypeKind::Struct { fields, .. } |
             HMIRTypeKind::Union { fields, .. } |
             HMIRTypeKind::TaggedUnion { fields, .. } => {
-                let header = match ty.kind() {
+                let header = match &ty.kind {
                     HMIRTypeKind::Struct { .. } => "struct",
                     HMIRTypeKind::Union { .. } => "union",
                     HMIRTypeKind::TaggedUnion { .. } => "enum union",
@@ -156,7 +156,7 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
 
                 let body = fields
                     .iter()
-                    .map(|field| self.name(*field.ty()).to_string())
+                    .map(|field| self.name(field.ty).to_string())
                     .collect::<Vec<_>>()
                     .join(", ");
 
@@ -165,15 +165,15 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
             HMIRTypeKind::Function { signature, .. } => {
                 let mut s = String::new();
 
-                if signature.params().is_empty() {
+                if signature.params.is_empty() {
                     s.push_str("() -> ");
                 }
 
-                for a in signature.params().iter() {
-                    s.push_str(format!("{} -> ", self.name(*a.ty())).as_str());
+                for a in signature.params.iter() {
+                    s.push_str(format!("{} -> ", self.name(a.ty)).as_str());
                 }
 
-                s.push_str(self.name(*signature.return_type()).as_str());
+                s.push_str(self.name(signature.return_type).as_str());
                 s
             }
             HMIRTypeKind::Dependent => "_".into(),

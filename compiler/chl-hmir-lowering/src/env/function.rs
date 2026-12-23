@@ -91,7 +91,7 @@ impl<'env, 'global, 'hmir> LocalLoweringContext<'env, 'global, 'hmir> {
         if let Some(signature) = signature {
             assert!(
                 context.stage() == HMIRFunctionStage::Comptime
-                    || signature.stage() == HMIRFunctionStage::Runtime,
+                    || signature.stage == HMIRFunctionStage::Runtime,
                 "comptime signature evaluated in a runtime context"
             );
         }
@@ -111,7 +111,7 @@ impl<'env, 'global, 'hmir> LocalLoweringContext<'env, 'global, 'hmir> {
             nominal_scope: None,
             memory,
             expectations: Expectations::new(match signature {
-                Some(signature) if signature.contract().is_safe() => Permission::Safe,
+                Some(signature) if signature.contract.safe => Permission::Safe,
                 _ => Permission::Nonsafe,
             }),
         }

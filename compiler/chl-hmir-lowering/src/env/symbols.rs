@@ -76,7 +76,7 @@ impl<'global, 'hmir> HMIRSymbolEnv<'global, 'hmir> {
     }
 
     pub fn relative_name(&self, def: HMIRDefID) -> QualifiedName {
-        let mut name = self.resolve_definition(def).name().clone();
+        let mut name = self.resolve_definition(def).name.clone();
         let namespace = self.loaded_owner(def).namespace();
         if let Some(scope) = name.namespace.clone().strip_prefix(namespace) {
             name.namespace = scope;
@@ -155,9 +155,9 @@ impl<'global, 'hmir> HMIRSymbolEnv<'global, 'hmir> {
                     if !own
                         && (def.linkage() == LinkageMode::Static
                             || !def
-                                .declarations()
+                                .declarations
                                 .iter()
-                                .any(|decl| match decl.visibility() {
+                                .any(|decl| match decl.visibility {
                                     VisibilityMode::Public => true,
                                     VisibilityMode::Package => name
                                         .namespace
@@ -176,7 +176,7 @@ impl<'global, 'hmir> HMIRSymbolEnv<'global, 'hmir> {
                     } else {
                         1
                     };
-                    let matched = def.declarations().iter().any(|decl| decl.tag() == tag);
+                    let matched = def.declarations.iter().any(|decl| decl.tag == tag);
                     exact.push(((level, matched), id));
                 }
                 if !exact.is_empty() {

@@ -196,12 +196,12 @@ pub fn immediate(
             ty: lower_type(context.env_mut(), ty, span)?,
         },
         (HMIRImmValue::Int(value), &HMIRTypeKind::Int(int)) => MIRImmediate::Integer {
-            ty: mir_int(int.width()),
+            ty: mir_int(int.width),
             value: *value,
         },
         (HMIRImmValue::Float(value), &HMIRTypeKind::Float(float)) => MIRImmediate::Float {
             value: *value,
-            ty: mir_float(float.width()),
+            ty: mir_float(float.width),
         },
         (HMIRImmValue::Address(address), _) => self::address(context, address, span)?,
         (

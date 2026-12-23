@@ -10,15 +10,15 @@ use crate::{env::HMIREnvironment, eval::types, log::hmir_error};
 
 pub(super) fn validate(def: &HMIRDef) -> CHLResult<()> {
     let mut marked = def
-        .declarations()
+        .declarations
         .iter()
-        .filter(|declaration| declaration.overwrites());
+        .filter(|declaration| declaration.overwrite);
     let Some(replacement) = marked.next() else {
         return Ok(());
     };
     let fail = |declaration: &HMIRDeclaration, context: &str| {
         hmir_error(
-            declaration.span(),
+            &declaration.span,
             &typecheck::INVALID_CONTEXT,
             ("@overwrite".into(), context.into()),
         )
@@ -27,24 +27,24 @@ pub(super) fn validate(def: &HMIRDef) -> CHLResult<()> {
         return Err(fail(duplicate, "a second overwrite of the same symbol"));
     }
     if !def
-        .declarations()
+        .declarations
         .iter()
-        .any(|declaration| declaration.point() < replacement.point())
+        .any(|declaration| declaration.point < replacement.point)
     {
         return Err(fail(
             replacement,
             "a declaration without an earlier C predeclaration",
         ));
     }
-    if !def.declarations().iter().all(|declaration| {
-        declaration.role() == HMIRDeclarationRole::Declaration
-            && declaration.naming() == Some(HIRSymbolNameScheme::Unmangled)
-            && match declaration.kind() {
+    if !def.declarations.iter().all(|declaration| {
+        declaration.role == HMIRDeclarationRole::Declaration
+            && declaration.naming == Some(HIRSymbolNameScheme::Unmangled)
+            && match &declaration.kind {
                 HMIRDefKind::Function(function) => {
-                    super::is_redeclarable(function)
-                        && function.prototype().linkage() == LinkageMode::Extern
+                    super::is_redeclarable(&function)
+                        && function.prototype.linkage == LinkageMode::Extern
                 }
-                HMIRDefKind::Global(global) => global.is_explicit_extern(),
+                HMIRDefKind::Global(global) => global.explicit_extern,
                 HMIRDefKind::ComptimeGlobal(_) => false,
             }
     }) {

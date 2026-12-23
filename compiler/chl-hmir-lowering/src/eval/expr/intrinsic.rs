@@ -131,7 +131,7 @@ fn require_bool(
     path: &str,
     span: &TokenRange,
 ) -> CHLResult<()> {
-    if env.is_int(ty) && types::int_type(env, ty).width() == HMIRIntWidth::I1 {
+    if env.is_int(ty) && types::int_type(env, ty).width == HMIRIntWidth::I1 {
         return Ok(());
     }
     let subject = format!("'{}' operand of '@{path}'", types::name(env, ty));
@@ -147,9 +147,9 @@ fn va_list(
     body: &HMIRBodyContext,
     list: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let span = body.expr(list).span();
+    let span = &body.expr(list).span;
     let value = eval(context, body, list)?.ready()?;
-    let expected = name::intrinsic_type(context, "__builtin_va_list", span)
+    let expected = name::intrinsic_type(context, "__builtin_va_list", &span)
         .expect("va_list is an intrinsic type");
     let actual = context.env().reference_inner(value.ty());
     if !actual.is_some_and(|actual| alike(context.env(), actual, expected, false)) {
@@ -158,8 +158,8 @@ fn va_list(
             types::name(context.env(), expected),
             types::name(context.env(), value.ty()),
         );
-        return Err(hmir_error(span, &typecheck::TYPE_MISMATCH, mismatch).into());
+        return Err(hmir_error(&span, &typecheck::TYPE_MISMATCH, mismatch).into());
     }
-    let ty = types::pointer(context.env_mut(), expected, PointerKind::Standard, span);
+    let ty = types::pointer(context.env_mut(), expected, PointerKind::Standard, &span);
     Ok(Evaluation::Ready(value.with_ty(ty)))
 }

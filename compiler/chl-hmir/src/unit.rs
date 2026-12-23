@@ -33,20 +33,20 @@ impl HMIRUnit {
     ) -> Self {
         let mut bodies = FxHashMap::default();
         for (def_id, def) in &defs {
-            for (declaration_index, declaration) in def.declarations().iter().enumerate() {
-                match declaration.kind() {
+            for (declaration_index, declaration) in def.declarations.iter().enumerate() {
+                match &declaration.kind {
                     def::HMIRDefKind::Function(function) => {
-                        bodies.insert(function.body().id(), (*def_id, declaration_index, false));
+                        bodies.insert(function.body.id(), (*def_id, declaration_index, false));
                         bodies.insert(
-                            function.signature().contract().body().id(),
+                            function.signature().contract.body.id(),
                             (*def_id, declaration_index, true),
                         );
                     }
                     def::HMIRDefKind::Global(global) => {
-                        bodies.insert(global.body().id(), (*def_id, declaration_index, false));
+                        bodies.insert(global.body.id(), (*def_id, declaration_index, false));
                     }
                     def::HMIRDefKind::ComptimeGlobal(global) => {
-                        bodies.insert(global.body().id(), (*def_id, declaration_index, false));
+                        bodies.insert(global.body.id(), (*def_id, declaration_index, false));
                     }
                 }
             }
@@ -75,19 +75,15 @@ impl HMIRUnit {
 
     pub fn body(&self, id: HMIRBodyID) -> Option<&HMIRBodyContext> {
         let (def_id, declaration_index, contract) = self.bodies.get(&id)?;
-        let declaration = self
-            .defs
-            .get(def_id)?
-            .declarations()
-            .get(*declaration_index)?;
+        let declaration = self.defs.get(def_id)?.declarations.get(*declaration_index)?;
 
-        match declaration.kind() {
+        match &declaration.kind {
             def::HMIRDefKind::Function(function) if *contract => {
-                Some(function.signature().contract().body())
+                Some(&function.signature().contract.body)
             }
-            def::HMIRDefKind::Function(function) => Some(function.body()),
-            def::HMIRDefKind::Global(global) => Some(global.body()),
-            def::HMIRDefKind::ComptimeGlobal(global) => Some(global.body()),
+            def::HMIRDefKind::Function(function) => Some(&function.body),
+            def::HMIRDefKind::Global(global) => Some(&global.body),
+            def::HMIRDefKind::ComptimeGlobal(global) => Some(&global.body),
         }
     }
 

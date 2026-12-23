@@ -76,7 +76,7 @@ pub(crate) fn declare(
             )
         }
         Generation::Constructor { ty, variant } => {
-            let name = variant::field(env, *ty, *variant).name().expect("a variant is named");
+            let name = variant::field(env, *ty, *variant).name.as_ref().expect("a variant is named");
             (format!("{name}.__chl_variant.{count}"), None, None)
         }
         Generation::Reify { .. } => (format!("__chl_reify.{count}"), None, None),
@@ -106,17 +106,17 @@ fn generate(
         .owner(id.brand())
         .expect("symbol owner is available");
     let source = unit.resolve_def(id).expect("symbol exists");
-    match declaration::canonical(source).kind() {
+    match declaration::canonical(source).kind {
         HMIRDefKind::Function(_) => {
             let function = symbol::function(env, id)?;
-            let standalone = function.signature().stage() == HMIRFunctionStage::Runtime
+            let standalone = function.signature().stage == HMIRFunctionStage::Runtime
                 && !declaration::needs_specialization(&function)
-                && function.def().is_some();
+                && function.def.is_some();
             if template.is_none() && !standalone {
                 return Ok(());
             }
             let recorded = match template {
-                None => vec![function.body().id(), function.signature().contract().body().id()],
+                None => vec![function.body.id(), function.signature().contract.body.id()],
                 Some(_) => Vec::new(),
             };
             if let Some(lsp) = env.lsp_mut() {

@@ -72,9 +72,9 @@ pub(crate) fn eval_while(
 
     emit::runtime::flow::switch_to(context, condition_block);
     let scope = emit::open_scope(context);
-    let cond_span = body.expr(condition).span();
+    let cond_span = &body.expr(condition).span;
     let Some(condition) =
-        flow::catch_diverged(eval_truthy(context, body, cond_span, condition))?.ready()?
+        flow::catch_diverged(eval_truthy(context, body, &cond_span, condition))?.ready()?
     else {
         for block in [Some(body_block), increment_block, Some(exit)]
             .into_iter()
@@ -122,11 +122,11 @@ fn comptime_while(
     pre_eval: bool,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let mut checks = pre_eval;
-    let span = body.expr(condition).span();
+    let span = &body.expr(condition).span;
     
     loop {
         if checks {
-            let cond = eval_truthy(context, body, span, condition)?.ready()?;
+            let cond = eval_truthy(context, body, &span, condition)?.ready()?;
 
             if !comptime_truth(&cond) {
                 break;

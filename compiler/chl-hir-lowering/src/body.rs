@@ -138,7 +138,10 @@ impl<'a> BodyLowering<'a> {
             .iter()
             .map(|local| {
                 let local = self.body.local(*local);
-                HMIRFnParam::new(local.comptime(), local.ty())
+                HMIRFnParam {
+                    comptime: local.comptime,
+                    ty: local.ty,
+                }
             })
             .collect()
     }
@@ -148,12 +151,19 @@ impl<'a> BodyLowering<'a> {
         root: HMIRExprID,
         transparent: bool,
     ) -> HMIRFnDefinition {
-        let labels = mem::take(&mut self.address_labels);
-        HMIRFnDefinition::new(root, labels, transparent)
+        let address_labels = mem::take(&mut self.address_labels);
+        HMIRFnDefinition {
+            root,
+            address_labels,
+            transparent,
+        }
     }
 
     pub(crate) fn push(&mut self, kind: HMIRExprKind, span: &TokenRange) -> HMIRExprID {
-        self.body.push_expr(HMIRExpr::new(kind, span.clone()))
+        self.body.push_expr(HMIRExpr {
+            kind,
+            span: span.clone(),
+        })
     }
 
     pub(crate) fn op(&mut self, op: impl Into<HMIROp>, span: &TokenRange) -> HMIRExprID {
@@ -161,7 +171,7 @@ impl<'a> BodyLowering<'a> {
     }
 
     pub(crate) fn hole(&mut self, span: &TokenRange) -> HMIRExprID {
-        let hole = self.body.declare_hole(HMIRHole::new(span.clone()));
+        let hole = self.body.declare_hole(HMIRHole { span: span.clone() });
         self.push(HMIRExprKind::Hole(hole), span)
     }
 
@@ -192,9 +202,12 @@ impl<'a> BodyLowering<'a> {
             );
         }
         let ty = self.hole(span);
-        let local =
-            self.body
-                .declare_local(HMIRLocal::new(Some(name.clone()), ty, span.clone(), true));
+        let local = self.body.declare_local(HMIRLocal {
+            name: Some(name.clone()),
+            ty,
+            span: span.clone(),
+            comptime: true,
+        });
         self.scopes[0].symbols.insert(key, ScopeEntry::Local(local));
         let site = self.push(HMIRExprKind::Local(local), span);
         self.parameter_holes.as_mut().unwrap().push((local, site));
@@ -313,9 +326,12 @@ impl<'a> BodyLowering<'a> {
         comptime: bool,
         span: &TokenRange,
     ) -> HMIRLocalID {
-        let local =
-            self.body
-                .declare_local(HMIRLocal::new(name.cloned(), ty, span.clone(), comptime));
+        let local = self.body.declare_local(HMIRLocal {
+            name: name.cloned(),
+            ty,
+            span: span.clone(),
+            comptime,
+        });
         if let Some(name) = name {
             self.scopes
                 .last_mut()
@@ -343,7 +359,7 @@ impl<'a> BodyLowering<'a> {
     ) -> CHLResult<(HMIRLocalID, bool)> {
         let key = (Some(tag), name.clone());
         if let Some(&ScopeEntry::Local(local)) = self.scopes.last().unwrap().symbols.get(&key) {
-            if self.body.local(local).span() == span {
+            if &self.body.local(local).span == span {
                 return Ok((local, false));
             }
             return log_hir_error(
@@ -422,8 +438,14 @@ impl<'a> BodyLowering<'a> {
         name: Option<&CHLIdent>,
         span: &TokenRange,
     ) -> HMIRExprID {
-        let name = name.map(ToString::to_string);
-        let ty = HMIRExprType::new(kind, qualifiers, traits, span.clone(), name);
+        let debug_name = name.map(ToString::to_string);
+        let ty = HMIRExprType {
+            kind,
+            qualifiers,
+            traits,
+            decl_span: span.clone(),
+            debug_name,
+        };
         self.push(HMIRExprKind::Type(Box::new(ty)), span)
     }
 
@@ -464,14 +486,14 @@ pub(crate) fn lower_static(
         None => None,
     };
     let labels = mem::take(&mut global.address_labels);
-    let global = HMIRGlobal::new(
-        global.finish(),
-        global_ty,
+    let global = HMIRGlobal {
+        body: global.finish(),
+        ty: global_ty,
         initializer,
         linkage,
-        false,
+        explicit_extern: false,
         section,
-    );
+    };
 
     let qualified = QualifiedName::new(context.unit.namespace().clone(), name.clone());
     let kind = HMIRDefKind::Global(Box::new(global));

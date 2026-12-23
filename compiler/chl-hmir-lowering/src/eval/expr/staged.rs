@@ -53,12 +53,12 @@ fn shape(env: &HMIREnvironment, ty: HMIRTypeID) -> Option<Shape> {
             result: carried(ty)?,
         });
     };
-    if signature.stage() != HMIRFunctionStage::Comptime || signature.is_variadic() {
+    if signature.stage != HMIRFunctionStage::Comptime || signature.variadic {
         return None;
     }
     Some(Shape {
-        params: signature.params().iter().map(|param| *param.ty()).collect(),
-        result: carried(*signature.return_type())?,
+        params: signature.params.iter().map(|param| param.ty).collect(),
+        result: carried(signature.return_type)?,
     })
 }
 
@@ -138,9 +138,18 @@ fn function_signature(
     }
     let params = params
         .into_iter()
-        .map(|param| HMIRFnParam::new(false, param))
+        .map(|param| HMIRFnParam {
+            comptime: false,
+            ty: param,
+        })
         .collect();
-    let signature = HMIRFnSignature::new(stage, params, result, false, HMIRContract::default());
+    let signature = HMIRFnSignature {
+        stage,
+        params,
+        return_type: result,
+        variadic: false,
+        contract: HMIRContract::default(),
+    };
     types::realize(
         context.env_mut(),
         HMIRTypeKind::Function {
@@ -167,10 +176,10 @@ pub(crate) fn eta_result(
     source: &HMIRFnSignature<HMIRTypeID>,
     arity: usize,
 ) -> Option<HMIRTypeID> {
-    let result = *source.return_type();
-    (source.stage() == HMIRFunctionStage::Runtime
-        && !source.is_variadic()
-        && source.params().len() == arity
+    let result = source.return_type;
+    (source.stage == HMIRFunctionStage::Runtime
+        && !source.variadic
+        && source.params.len() == arity
         && !types::comptime_only(env, result))
     .then_some(result)
 }
@@ -179,8 +188,8 @@ fn adapts(env: &HMIREnvironment, underlying: HMIRTypeID, exposed: HMIRTypeID) ->
     matches!(
         env.resolve_kind(env.referent(underlying)),
         HMIRTypeKind::Function { signature, .. }
-            if signature.stage() == HMIRFunctionStage::Runtime
-                && !matches!(env.resolve_kind(*signature.return_type()), HMIRTypeKind::Staged(..))
+            if signature.stage == HMIRFunctionStage::Runtime
+                && !matches!(env.resolve_kind(signature.return_type), HMIRTypeKind::Staged(..))
     ) && shape(env, env.referent(exposed)).is_some()
 }
 
@@ -224,17 +233,17 @@ pub(crate) fn argument(
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let mut operand = arg;
     let mut piped = false;
-    while let HMIRExprKind::Piped(inner) = body.expr(operand).kind() {
+    while let HMIRExprKind::Piped(inner) = &body.expr(operand).kind {
         operand = *inner;
         piped = true;
     }
-    let span = body.expr(operand).span();
-    let value = match body.expr(operand).kind() {
+    let span = &body.expr(operand).span;
+    let value = match &body.expr(operand).kind {
         HMIRExprKind::Op(HMIROp::StageOp(HMIRStageOp::Quote {
             params,
             body: root,
             qualifier,
-        })) if params.is_empty() => quote::capture(context, body, params, *root, *qualifier, span)?,
+        })) if params.is_empty() => quote::capture(context, body, &params, *root, *qualifier, &span)?,
         _ if !matches!(context.env().resolve_kind(target), HMIRTypeKind::Staged(..)) => {
             eval_expected(context, body, operand, Some(target))?
         }
@@ -243,15 +252,15 @@ pub(crate) fn argument(
         {
             let inner = unlift(context.env(), target);
             let value = eval_expected(context, body, operand, Some(inner))?.complete(context, body, Some(inner))?;
-            let value = coerce::implicit::standard(context, value, inner, span)?;
+            let value = coerce::implicit::standard(context, value, inner, &span)?;
             let value = if context.is_runtime() {
                 HMIRValue::new(target, HMIRValueKind::Staged(Box::new(value)))
             } else {
-                comptime::converge(context, value, span)?.with_ty(target)
+                comptime::converge(context, value, &span)?.with_ty(target)
             };
             Evaluation::Ready(value)
         }
-        _ if piped => quote::capture(context, body, &[], operand, None, span)?,
+        _ if piped => quote::capture(context, body, &[], operand, None, &span)?,
         _ => comptime::freeze(context, body, operand, Some(target)).map_err(|exit| match exit {
             EvalExit::Diagnostic(error) => {
                 let hint = "to pass it as runtime code, write 'emit' before it or pipe it in";
@@ -283,10 +292,10 @@ pub(crate) fn apply(
     let comptime_body = quote::is_closure(callee);
     let (stage, shape) = match context.env().resolve_kind(code.ty()) {
         HMIRTypeKind::Function { signature, .. } if comptime_body => (
-            signature.stage(),
+            signature.stage,
             Some(Shape {
-                params: signature.params().iter().map(|param| *param.ty()).collect(),
-                result: *signature.return_type(),
+                params: signature.params.iter().map(|param| param.ty).collect(),
+                result: signature.return_type,
             }),
         ),
         _ => (HMIRFunctionStage::Comptime, shape(context.env(), code.ty())),
@@ -302,7 +311,7 @@ pub(crate) fn apply(
     let full = args.len() == params.len();
     let remaining = params[args.len()..].to_vec();
     let exposed = match context.env().resolve_kind(code.ty()) {
-        HMIRTypeKind::Function { signature, .. } => *signature.return_type(),
+        HMIRTypeKind::Function { signature, .. } => signature.return_type,
         _ => code.ty(),
     };
     let mut exposed = exposed;

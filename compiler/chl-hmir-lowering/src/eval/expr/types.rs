@@ -54,52 +54,55 @@ pub(crate) fn eval_signature(
     context: &mut LocalLoweringContext,
     function: &HMIRFunction,
 ) -> EvalResult<Evaluation<HMIRFnSignature<HMIRTypeID>>> {
-    let (body, signature) = (function.body(), function.signature());
+    let (body, signature) = (&function.body, function.signature());
     let slot = |context: &mut LocalLoweringContext, expr: HMIRExprID| {
         let references = staged::references(body, expr);
         match function
-            .params()
+            .params
             .iter()
             .any(|param| references.contains(param))
         {
             true => Ok(realize(
                 context.env_mut(),
                 HMIRTypeKind::Dependent,
-                body.expr(expr).span(),
+                &body.expr(expr).span,
             )),
             false => {
-                flow::top(eval_annotation(context, body, expr).and_then(|ty| ty.description()))
+                flow::top(eval_annotation(context, &body, expr).and_then(|ty| ty.description()))
             }
         }
     };
     let params: Vec<_> = signature
-        .params()
+        .params
         .iter()
         .enumerate()
         .map(|(index, param)| {
-            let ty = if function.prototype().params()[index].inferred() {
+            let ty = if function.prototype.params[index].inferred {
                 realize(
                     context.env_mut(),
                     HMIRTypeKind::Dependent,
-                    body.expr(*param.ty()).span(),
+                    &body.expr(param.ty).span,
                 )
             } else {
-                slot(context, *param.ty())?
+                slot(context, param.ty)?
             };
             let comptime = signature.is_comptime_param(index);
-            let ty = parameter(context, ty, comptime, body.expr(*param.ty()).span())?;
-            Ok(HMIRFnParam::new(param.comptime(), ty))
+            let ty = parameter(context, ty, comptime, &body.expr(param.ty).span)?;
+            Ok(HMIRFnParam {
+                comptime: param.comptime,
+                ty,
+            })
         })
         .collect::<CHLResult<_>>()?;
-    let return_type = slot(context, *signature.return_type())?;
-    let return_type = check_signature(context.env_mut(), body, signature, &params, return_type)?;
-    Ok(Evaluation::Ready(HMIRFnSignature::new(
-        signature.stage(),
+    let return_type = slot(context, signature.return_type)?;
+    let return_type = check_signature(context.env_mut(), &body, signature, &params, return_type)?;
+    Ok(Evaluation::Ready(HMIRFnSignature {
+        stage: signature.stage,
         params,
         return_type,
-        signature.is_variadic(),
-        signature.contract().clone(),
-    )))
+        variadic: signature.variadic,
+        contract: signature.contract.clone(),
+    }))
 }
 
 pub(crate) fn adjust_signature(
@@ -109,15 +112,18 @@ pub(crate) fn adjust_signature(
     evaluated: &HMIRFnSignature<HMIRTypeID>,
 ) -> CHLResult<HMIRFnSignature<HMIRTypeID>> {
     let params: Vec<_> = source
-        .params()
+        .params
         .iter()
-        .zip(evaluated.params())
+        .zip(&evaluated.params)
         .enumerate()
         .map(|(index, (source, param))| {
-            let span = body.expr(*source.ty()).span();
+            let span = &body.expr(source.ty).span;
             let comptime = evaluated.is_comptime_param(index);
-            let ty = parameter(context, *param.ty(), comptime, span)?;
-            Ok(HMIRFnParam::new(param.comptime(), ty))
+            let ty = parameter(context, param.ty, comptime, span)?;
+            Ok(HMIRFnParam {
+                comptime: param.comptime,
+                ty,
+            })
         })
         .collect::<CHLResult<_>>()?;
 
@@ -126,15 +132,15 @@ pub(crate) fn adjust_signature(
         body,
         source,
         &params,
-        *evaluated.return_type(),
+        evaluated.return_type,
     )?;
-    Ok(HMIRFnSignature::new(
-        evaluated.stage(),
+    Ok(HMIRFnSignature {
+        stage: evaluated.stage,
         params,
-        result,
-        evaluated.is_variadic(),
-        evaluated.contract().clone(),
-    ))
+        return_type: result,
+        variadic: evaluated.variadic,
+        contract: evaluated.contract.clone(),
+    })
 }
 
 // 'signature' without the parameters that 'bound' holds of, by index
@@ -143,19 +149,19 @@ pub(crate) fn residual(
     bound: impl Fn(usize) -> bool,
 ) -> HMIRFnSignature<HMIRTypeID> {
     let params = signature
-        .params()
+        .params
         .iter()
         .enumerate()
         .filter(|(index, _)| !bound(*index))
         .map(|(_, param)| param.clone())
         .collect();
-    HMIRFnSignature::new(
-        signature.stage(),
+    HMIRFnSignature {
+        stage: signature.stage,
         params,
-        *signature.return_type(),
-        signature.is_variadic(),
-        signature.contract().clone(),
-    )
+        return_type: signature.return_type,
+        variadic: signature.variadic,
+        contract: signature.contract.clone(),
+    }
 }
 
 pub(crate) fn check_signature(
@@ -165,11 +171,11 @@ pub(crate) fn check_signature(
     params: &[HMIRFnParam<HMIRTypeID>],
     result: HMIRTypeID,
 ) -> CHLResult<HMIRTypeID> {
-    if source.stage() != HMIRFunctionStage::Runtime {
+    if source.stage != HMIRFunctionStage::Runtime {
         if source
-            .params()
+            .params
             .iter()
-            .any(|param| body.is_polymorphic_type(*param.ty()))
+            .any(|param| body.is_polymorphic_type(param.ty))
         {
             return Ok(result);
         }
@@ -177,15 +183,15 @@ pub(crate) fn check_signature(
             env,
             result,
             Contextuality::Independent,
-            body.expr(*source.return_type()).span(),
+            &body.expr(source.return_type).span,
         );
     }
-    for (param, declared) in params.iter().zip(source.params()) {
-        if !param.comptime() {
+    for (param, declared) in params.iter().zip(&source.params) {
+        if !param.comptime {
             continue;
         }
-        let expr = body.expr(*declared.ty());
-        let ty = *param.ty();
+        let expr = body.expr(declared.ty);
+        let ty = param.ty;
         let mode = contextuality(env, ty);
         if mode == Contextuality::Independent
             || mode == Contextuality::Polymorphic
@@ -198,7 +204,7 @@ pub(crate) fn check_signature(
         }
         let parameter = format!("contextual parameter of type '{}'", name(env, ty));
         return Err(hmir_error(
-            expr.span(),
+            &expr.span,
             &typecheck::INVALID_CONTEXT,
             (parameter, "a runtime function's comptime parameters".into()),
         )
@@ -278,7 +284,7 @@ pub(crate) fn base_identity(env: &HMIREnvironment, id: HMIRTypeID) -> HMIRTypeID
 }
 
 pub(crate) fn view(env: &HMIREnvironment, mut id: HMIRTypeID) -> HMIRTypeID {
-    while let HMIRTypeKind::Nominal(nominal) = *env.resolve_type_id(id).kind()
+    while let HMIRTypeKind::Nominal(nominal) = env.resolve_type_id(id).kind
         && !nominal.is_strong()
         && !env.resolver().generated.origins.contains_key(&id)
     {
@@ -300,9 +306,9 @@ pub(crate) fn name_type(env: &mut HMIREnvironment, id: HMIRTypeID, name: CHLIden
 }
 
 pub(crate) fn realize_type(env: &mut HMIREnvironment, ty: HMIRType) -> HMIRTypeID {
-    let qualifiers = ty.qualifiers();
-    let traits = *ty.traits();
-    if let HMIRTypeKind::Nominal(nominal) = *ty.kind()
+    let qualifiers = ty.qualifiers;
+    let traits = ty.traits;
+    if let HMIRTypeKind::Nominal(nominal) = ty.kind
         && !nominal.is_strong()
     {
         let inner = *nominal.inner();
@@ -317,10 +323,10 @@ pub(crate) fn realize_type(env: &mut HMIREnvironment, ty: HMIRType) -> HMIRTypeI
         };
         let traits = traits.apply(env.traits(inner));
         let view = view(env, inner);
-        return qualify::apply(env, view, qualifiers, alignment, traits, ty.decl_span());
+        return qualify::apply(env, view, qualifiers, alignment, traits, &ty.decl_span);
     }
     let aggregate = matches!(
-        ty.kind(),
+        &ty.kind,
         HMIRTypeKind::Struct { .. }
             | HMIRTypeKind::Union { .. }
             | HMIRTypeKind::TaggedUnion { .. }
@@ -331,14 +337,14 @@ pub(crate) fn realize_type(env: &mut HMIREnvironment, ty: HMIRType) -> HMIRTypeI
         false => HMIRTypeTraits::default(),
     };
     let own_qualifiers = HMIRTypeQualifiers::default();
-    let span = ty.decl_span().clone();
-    let base = env.resolver_mut().types.intern(HMIRType::new(
-        ty.kind().clone(),
-        own_qualifiers,
-        own_traits,
-        span.clone(),
-        ty.debug_name().filter(|_| !aggregate).map(str::to_owned),
-    ));
+    let span = ty.decl_span.clone();
+    let base = env.resolver_mut().types.intern(HMIRType {
+        kind: ty.kind.clone(),
+        qualifiers: own_qualifiers,
+        traits: own_traits,
+        decl_span: span.clone(),
+        debug_name: ty.debug_name.as_deref().filter(|_| !aggregate).map(str::to_owned),
+    });
     qualify::apply(env, base, qualifiers, None, traits, &span)
 }
 
@@ -349,13 +355,13 @@ pub(crate) fn realize(
 ) -> HMIRTypeID {
     realize_type(
         env,
-        HMIRType::new(
+        HMIRType {
             kind,
-            HMIRTypeQualifiers::default(),
-            HMIRTypeTraits::default(),
-            span.clone(),
-            None,
-        ),
+            qualifiers: HMIRTypeQualifiers::default(),
+            traits: HMIRTypeTraits::default(),
+            decl_span: span.clone(),
+            debug_name: None,
+        },
     )
 }
 
@@ -367,7 +373,7 @@ pub(crate) fn int(
 ) -> HMIRTypeID {
     realize(
         env,
-        HMIRTypeKind::Int(HMIRIntType::new(width, signed)),
+        HMIRTypeKind::Int(HMIRIntType { width, signed }),
         span,
     )
 }
@@ -508,7 +514,7 @@ pub(crate) fn member(env: &HMIREnvironment, ty: HMIRTypeID, index: usize) -> HMI
         HMIRTypeKind::Array { element, .. } => *element,
         HMIRTypeKind::Struct { fields, .. }
         | HMIRTypeKind::Union { fields, .. }
-        | HMIRTypeKind::TaggedUnion { fields } => *fields[index].ty(),
+        | HMIRTypeKind::TaggedUnion { fields } => fields[index].ty,
         _ => unreachable!("only an aggregate has members"),
     }
 }
@@ -532,12 +538,12 @@ pub(crate) fn zero(env: &HMIREnvironment, ty: HMIRTypeID) -> Option<HMIRImmValue
         HMIRTypeKind::Struct { fields, .. } => HMIRImmValue::Aggregate {
             fields: fields
                 .iter()
-                .map(|field| zero(env, *field.ty()))
+                .map(|field| zero(env, field.ty))
                 .collect::<Option<_>>()?,
         },
         HMIRTypeKind::Union { fields, .. } | HMIRTypeKind::TaggedUnion { fields } => HMIRImmValue::Union {
             variant: 0,
-            payload: Box::new(zero(env, *fields.first()?.ty())?),
+            payload: Box::new(zero(env, fields.first()?.ty)?),
         },
         _ => return None,
     })
@@ -556,10 +562,10 @@ pub(crate) fn is_zero_initializable(env: &HMIREnvironment, ty: HMIRTypeID) -> bo
         HMIRTypeKind::Undefined(HMIRUndefined::Array { .. }) => true,
         HMIRTypeKind::Struct { fields, .. } => fields
             .iter()
-            .all(|field| is_zero_initializable(env, *field.ty())),
+            .all(|field| is_zero_initializable(env, field.ty)),
         HMIRTypeKind::Union { fields, .. } | HMIRTypeKind::TaggedUnion { fields } => fields
             .first()
-            .is_some_and(|field| is_zero_initializable(env, *field.ty())),
+            .is_some_and(|field| is_zero_initializable(env, field.ty)),
         _ => false,
     }
 }
@@ -573,7 +579,7 @@ pub(crate) fn contains_nonnull_pointer(env: &HMIREnvironment, ty: HMIRTypeID) ->
         | HMIRTypeKind::Union { fields, .. }
         | HMIRTypeKind::TaggedUnion { fields } => fields
             .iter()
-            .any(|field| contains(*field.ty())),
+            .any(|field| contains(field.ty)),
         _ => false,
     }
 }
@@ -619,15 +625,15 @@ pub(crate) fn signatures_match(
     b: &HMIRFnSignature<HMIRTypeID>,
     alike: impl Fn(HMIRTypeID, HMIRTypeID) -> bool,
 ) -> bool {
-    a.stage() == b.stage()
-        && a.contract().is_safe() == b.contract().is_safe()
-        && a.is_variadic() == b.is_variadic()
-        && a.params().len() == b.params().len()
-        && a.params()
+    a.stage == b.stage
+        && a.contract.safe == b.contract.safe
+        && a.variadic == b.variadic
+        && a.params.len() == b.params.len()
+        && a.params
             .iter()
-            .zip(b.params())
-            .all(|(a, b)| a.comptime() == b.comptime() && alike(*a.ty(), *b.ty()))
-        && alike(*a.return_type(), *b.return_type())
+            .zip(&b.params)
+            .all(|(a, b)| a.comptime == b.comptime && alike(a.ty, b.ty))
+        && alike(a.return_type, b.return_type)
 }
 
 pub(crate) fn bitfield(env: &HMIREnvironment, reference: HMIRTypeID) -> Option<HMIRBitfield> {
@@ -652,7 +658,7 @@ pub(crate) fn require_nonreference(
 
 pub(crate) fn validate(env: &HMIREnvironment, ty: &HMIRType) -> CHLResult<()> {
     flexible::validate(env, ty)?;
-    let fields = match ty.kind() {
+    let fields = match &ty.kind {
         HMIRTypeKind::Struct { fields, .. }
         | HMIRTypeKind::Union { fields, .. }
         | HMIRTypeKind::TaggedUnion { fields } => fields,
@@ -661,23 +667,23 @@ pub(crate) fn validate(env: &HMIREnvironment, ty: &HMIRType) -> CHLResult<()> {
         {
             let requirement = ("pointer target".into(), "a reachable type".into(), None);
             return Err(hmir_error(
-                ty.decl_span(),
+                &ty.decl_span,
                 &typecheck::TYPE_REQUIREMENT,
                 requirement,
             ));
         }
         _ => return Ok(()),
     };
-    let traits = ty.traits();
+    let traits = ty.traits;
     for field in fields {
-        if field.bit_width().is_some() && env.alignment(*field.ty()).is_some() {
+        if field.bit_width.is_some() && env.alignment(field.ty).is_some() {
             return Err(hmir_error(
-                ty.decl_span(),
+                &ty.decl_span,
                 &typecheck::BITFIELD_ALIGNMENT,
                 (),
             ));
         }
-        let owned = owned_traits(env, *field.ty());
+        let owned = owned_traits(env, field.ty);
         let required = if owned.move_semantics.is_nodrop() && !traits.move_semantics.is_nodrop() {
             "@nodrop"
         } else if owned.move_semantics.is_nocopy() && !traits.move_semantics.is_nocopy() {
@@ -690,11 +696,11 @@ pub(crate) fn validate(env: &HMIREnvironment, ty: &HMIRType) -> CHLResult<()> {
             continue;
         };
         let name = field
-            .name()
+            .name.as_ref()
             .map(|name| name.as_str())
             .unwrap_or("<anonymous>");
         let trait_ = (name.into(), required.into(), required.into());
-        return Err(hmir_error(ty.decl_span(), &typecheck::FIELD_TRAIT, trait_));
+        return Err(hmir_error(&ty.decl_span, &typecheck::FIELD_TRAIT, trait_));
     }
     Ok(())
 }

@@ -56,7 +56,7 @@ fn nominal_reference(env: &HMIREnvironment, source: HMIRTypeID, target: HMIRType
 
 fn unwraps_nominal(env: &HMIREnvironment, source: HMIRTypeID, target: HMIRTypeID) -> bool {
     matches!(
-        env.resolve_type_id(env.underlying(source)).kind(),
+        &env.resolve_type_id(env.underlying(source)).kind,
         HMIRTypeKind::Nominal(HMIRNominal::Strong(inner))
             if types::base_identity(env, *inner) == types::base_identity(env, target)
     )

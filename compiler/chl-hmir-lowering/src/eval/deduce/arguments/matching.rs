@@ -34,7 +34,7 @@ pub(super) fn unify(
     let Some(form) = form.substitute() else {
         return Ok(());
     };
-    match form.body.expr(form.expr).kind() {
+    match &form.body.expr(form.expr).kind {
         HMIRExprKind::Local(_) => {
             if let Some(index) = parameter(deduction.function, form) {
                 let actual = argument_type(context, form, actual, span);
@@ -77,10 +77,10 @@ pub(super) fn unify(
                 function.signature(),
                 &curried,
                 form.body,
-                args,
-                named,
+                &args,
+                &named,
                 &name,
-                form.body.expr(form.expr).span(),
+                &form.body.expr(form.expr).span,
             )?;
             if partial {
                 return Ok(());
@@ -90,7 +90,7 @@ pub(super) fn unify(
             }
             let scope = pattern::bind_alias(form, def, &function, &curried, arguments);
             let expanded = Form {
-                body: function.body(),
+                body: &function.body,
                 expr: root.expect("a constructor match without an instance has a structural body"),
                 scope: Some(&scope),
                 source: Some(def.brand()),
@@ -99,7 +99,7 @@ pub(super) fn unify(
             };
             unify(deduction, context, frame, expanded, actual, span)
         }
-        HMIRExprKind::Type(ty) => structure(deduction, context, frame, form, ty, actual, span),
+        HMIRExprKind::Type(ty) => structure(deduction, context, frame, form, &ty, actual, span),
         _ => Ok(()),
     }
 }
@@ -152,13 +152,13 @@ fn structure(
     actual: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<()> {
-    let actual = match ty.kind() {
+    let actual = match &ty.kind {
         HMIRExprTypeKind::ReferenceTo { .. } | HMIRExprTypeKind::Staged(..) => actual,
         _ => argument_type(context, form, actual, span),
     };
     let env = context.env();
     let transparent = form.scope.is_some() || deduction.function.transparent_body().is_some();
-    let (inner, actual) = match ty.kind() {
+    let (inner, actual) = match &ty.kind {
         HMIRExprTypeKind::PointerTo { inner, kind } => {
             let actual = match env.resolve_kind(actual) {
                 HMIRTypeKind::PointerTo {
@@ -211,31 +211,36 @@ fn structure(
         HMIRExprTypeKind::Undefined(HMIRUndefined::Array { element }) if transparent => {
             (*element, env.array_inner(actual))
         }
-        HMIRExprTypeKind::Struct { fields, packed }
-        | HMIRExprTypeKind::Union { fields, packed }
+        HMIRExprTypeKind::Struct { fields, .. }
+        | HMIRExprTypeKind::Union { fields, .. }
+        | HMIRExprTypeKind::TaggedUnion { fields }
             if transparent =>
         {
-            let actual_fields = match (ty.kind(), env.resolve_kind(actual)) {
+            let actual_fields = match (&ty.kind, env.resolve_kind(actual)) {
                 (
-                    HMIRExprTypeKind::Struct { .. },
+                    HMIRExprTypeKind::Struct { packed, .. },
                     HMIRTypeKind::Struct {
                         fields,
                         packed: actual_packed,
                     },
                 )
                 | (
-                    HMIRExprTypeKind::Union { .. },
+                    HMIRExprTypeKind::Union { packed, .. },
                     HMIRTypeKind::Union {
                         fields,
                         packed: actual_packed,
                     },
                 ) if packed == actual_packed => fields,
+                (
+                    HMIRExprTypeKind::TaggedUnion { .. },
+                    HMIRTypeKind::TaggedUnion { fields },
+                ) => fields,
                 _ => return Ok(()),
             };
-            if !ty.traits().copy_from.is_empty() {
+            if !ty.traits.copy_from.is_empty() {
                 return Ok(());
             }
-            let declared_traits = ty.traits().explicit;
+            let declared_traits = ty.traits.explicit;
             let actual_traits = env.traits(actual);
             if env.strong_id(actual).is_some()
                 || declared_traits.move_semantics != actual_traits.move_semantics
@@ -243,59 +248,27 @@ fn structure(
                 || declared_traits.comptime != actual_traits.comptime
                 || fields.len() != actual_fields.len()
                 || fields.iter().zip(actual_fields).any(|(pattern, actual)| {
-                    pattern.name() != actual.name()
-                        || pattern.bit_width() != actual.bit_width()
-                        || pattern.has_payload() != actual.has_payload()
+                    pattern.name != actual.name
+                        || pattern.bit_width != actual.bit_width
+                        || pattern.has_payload != actual.has_payload
                 })
             {
                 return Ok(());
             }
 
-            let actual_types = actual_fields.iter().map(|field| *field.ty()).collect::<Vec<_>>();
+            let actual_types = actual_fields.iter().map(|field| field.ty).collect::<Vec<_>>();
             for (pattern, actual) in fields.iter().zip(actual_types) {
-                unify(deduction, context, frame, form.at(*pattern.ty()), actual, span)?;
-            }
-            return Ok(());
-        }
-        HMIRExprTypeKind::TaggedUnion { fields } if transparent => {
-            let HMIRTypeKind::TaggedUnion {
-                fields: actual_fields,
-            } = env.resolve_kind(actual)
-            else {
-                return Ok(());
-            };
-            if !ty.traits().copy_from.is_empty() {
-                return Ok(());
-            }
-            let declared_traits = ty.traits().explicit;
-            let actual_traits = env.traits(actual);
-            if env.strong_id(actual).is_some()
-                || declared_traits.move_semantics != actual_traits.move_semantics
-                || declared_traits.unsafe_move != actual_traits.unsafe_move
-                || declared_traits.comptime != actual_traits.comptime
-                || fields.len() != actual_fields.len()
-                || fields.iter().zip(actual_fields).any(|(pattern, actual)| {
-                    pattern.name() != actual.name()
-                        || pattern.bit_width() != actual.bit_width()
-                        || pattern.has_payload() != actual.has_payload()
-                })
-            {
-                return Ok(());
-            }
-
-            let actual_types = actual_fields.iter().map(|field| *field.ty()).collect::<Vec<_>>();
-            for (pattern, actual) in fields.iter().zip(actual_types) {
-                unify(deduction, context, frame, form.at(*pattern.ty()), actual, span)?;
+                unify(deduction, context, frame, form.at(pattern.ty), actual, span)?;
             }
             return Ok(());
         }
         HMIRExprTypeKind::Nominal(HMIRNominal::Qualified(inner)) => {
-            if !ty.traits().is_empty() {
+            if !ty.traits.is_empty() {
                 return Ok(());
             }
             (
                 *inner,
-                Some(types::qualify::remove(context, actual, ty.qualifiers(), span)),
+                Some(types::qualify::remove(context, actual, ty.qualifiers, span)),
             )
         }
         HMIRExprTypeKind::Nominal(HMIRNominal::Aligned { inner, .. }) => {
@@ -333,36 +306,36 @@ fn structure(
             else {
                 return Ok(());
             };
-            if actual.is_variadic() != signature.is_variadic()
-                || actual.params().len() != signature.params().len()
+            if actual.variadic != signature.variadic
+                || actual.params.len() != signature.params.len()
             {
                 return Ok(());
             }
             let actual = actual.clone();
-            for (param, actual) in signature.params().iter().zip(actual.params()) {
+            for (param, actual) in signature.params.iter().zip(&actual.params) {
                 unify(
                     deduction,
                     context,
                     frame,
-                    form.at(*param.ty()),
-                    if frame.lift.is_some() { staged::unlift(context.env(), *actual.ty()) } else { *actual.ty() },
+                    form.at(param.ty),
+                    if frame.lift.is_some() { staged::unlift(context.env(), actual.ty) } else { actual.ty },
                     span,
                 )?;
             }
             let result = if form.eta
-                && signature.stage() == HMIRFunctionStage::Comptime
+                && signature.stage == HMIRFunctionStage::Comptime
                 && let Some(result) =
-                    staged::eta_result(context.env(), &actual, signature.params().len())
+                    staged::eta_result(context.env(), &actual, signature.params.len())
             {
                 staged::lift(context.env_mut(), result, span)?
             } else {
-                if frame.lift.is_some() { staged::unlift(context.env(), *actual.return_type()) } else { *actual.return_type() }
+                if frame.lift.is_some() { staged::unlift(context.env(), actual.return_type) } else { actual.return_type }
             };
             return unify(
                 deduction,
                 context,
                 frame,
-                form.at(*signature.return_type()),
+                form.at(signature.return_type),
                 result,
                 span,
             );
@@ -376,12 +349,12 @@ fn structure(
 }
 
 fn parameter(function: &HMIRFunction, form: Form<'_>) -> Option<usize> {
-    let HMIRExprKind::Local(local) = form.body.expr(form.expr).kind() else {
+    let HMIRExprKind::Local(local) = &form.body.expr(form.expr).kind else {
         return None;
     };
-    let index = function.params().iter().position(|param| param == local)?;
-    function.prototype().params()[index]
-        .deduction_site()
+    let index = function.params.iter().position(|param| param == local)?;
+    function.prototype.params[index]
+        .deduction_site
         .is_none_or(|site| site == form.expr)
         .then_some(index)
 }

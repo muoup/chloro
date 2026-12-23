@@ -295,6 +295,6 @@ fn access(
     MIRBitfieldAccess {
         bit_offset: bitfield.offset,
         bit_width: bitfield.width,
-        signed: types::int_type(context.env(), ty).signed(),
+        signed: types::int_type(context.env(), ty).signed,
     }
 }

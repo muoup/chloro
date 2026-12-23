@@ -1,10 +1,13 @@
 use chl_log::CHLResult;
 use chl_mir::MIRUnit;
 
-use crate::framework::{environment::AnalysisEnvironment, pipeline::Pipeline};
+use crate::framework::environment::AnalysisEnvironment;
 
 mod framework;
-mod passes;
+mod passes {
+    pub(crate) mod liveness;
+    pub(crate) mod values;
+}
 
 pub(crate) mod log;
 

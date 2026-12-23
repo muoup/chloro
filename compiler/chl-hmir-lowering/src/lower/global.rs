@@ -64,13 +64,13 @@ pub(crate) fn lower(env: &mut HMIREnvironment, def: HMIRDefID) -> CHLResult<()> 
         .owner(def.brand())
         .expect("global owner exists");
     let declared = unit.resolve_def(def).unwrap();
-    let HMIRDefKind::Global(source) = declaration::canonical(declared).kind() else {
+    let HMIRDefKind::Global(source) = &declaration::canonical(declared).kind else {
         unreachable!("a global is declared as one");
     };
     let linkage = declaration::linkage(declared);
-    let span = source.body().expr(source.ty()).span().clone();
+    let span = source.body.expr(source.ty).span.clone();
     let id = declare(env, def, ty, &span)?;
-    if source.initializer().is_none() && linkage == LinkageMode::Extern {
+    if source.initializer.is_none() && linkage == LinkageMode::Extern {
         return Ok(());
     }
     if !matches!(env.module().global(id).state(), MIRGlobalState::External) {
@@ -83,7 +83,7 @@ pub(crate) fn lower(env: &mut HMIREnvironment, def: HMIRDefID) -> CHLResult<()> 
         ));
     }
 
-    let state = match source.initializer() {
+    let state = match source.initializer {
         Some(initializer) => {
             let mut context =
                 LocalLoweringContext::new(env, None, FnContext::Comptime(ComptimeContext::new()))
@@ -92,8 +92,8 @@ pub(crate) fn lower(env: &mut HMIREnvironment, def: HMIRDefID) -> CHLResult<()> 
             let HMIRValueKind::Immediate(immediate) = value.kind() else {
                 unreachable!("an exported comptime value is a constant")
             };
-            let span = source.body().expr(initializer).span();
-            let immediate = runtime::immediate(&mut context, immediate, value.ty(), span)?;
+            let span = &source.body.expr(initializer).span;
+            let immediate = runtime::immediate(&mut context, immediate, value.ty(), &span)?;
             MIRGlobalState::Initialized(immediate)
         }
         None => {

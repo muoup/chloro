@@ -53,7 +53,7 @@ pub(crate) fn lookup(
     if let Some(value) = context.get_local(&local) {
         return Ok(value.clone());
     }
-    let subject = match body.local(local).name() {
+    let subject = match &body.local(local).name {
         Some(name) => format!("variable '{name}'"),
         None => "this variable".into(),
     };
@@ -107,16 +107,16 @@ pub(crate) fn eval_let(
     initializer: Option<HMIRExprID>,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let local = body.local(local_id);
-    if local.comptime() && context.is_runtime() {
+    if local.comptime && context.is_runtime() {
         todo!("comptime let binding in a runtime context");
     }
 
     let adoption = initializer.and_then(|initializer| place::adoption(body, initializer));
-    if is_auto_reference(body, local.ty()) {
+    if is_auto_reference(body, local.ty) {
         let kind = ("a reference".into(), "a local variable declaration".into());
         return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, kind).into());
     }
-    let declared = eval_annotation(context, body, local.ty())?;
+    let declared = eval_annotation(context, body, local.ty)?;
     if let Some(ty) = declared.known().copied()
         && context.is_runtime()
         && staged::is_code(context, ty)
@@ -138,7 +138,7 @@ pub(crate) fn eval_let(
     if let Some((operand, unsafe_)) = adoption {
         return place::adopt(context, body, span, local_id, declared, operand, unsafe_);
     }
-    let infer_mode = body.is_polymorphic_type(local.ty()) && initializer.is_some();
+    let infer_mode = body.is_polymorphic_type(local.ty) && initializer.is_some();
     let storage = match declared.known().copied().filter(|_| !infer_mode) {
         Some(ty) if demand::complete(context.env_mut(), ty)? => {
             Some(declare(context, body, local_id, ty, span)?)
@@ -171,7 +171,7 @@ pub(crate) fn eval_let(
     let value = eval_expected(context, body, initializer, expected)?;
     let value = deduce::complete(context, body, value, expected, span)?;
     let span = span.clone();
-    let inferred_whole = matches!(body.expr(local.ty()).kind(), HMIRExprKind::Hole(_));
+    let inferred_whole = matches!(&body.expr(local.ty).kind, HMIRExprKind::Hole(_));
     value.and_then(context, body, move |context, body, value| {
         let declared = match declared.known() {
             Some(&ty) if infer_mode => {
@@ -228,16 +228,17 @@ fn live_on_declaration(env: &crate::env::HMIREnvironment, ty: HMIRTypeID) -> boo
 }
 
 fn is_auto_reference(body: &HMIRBodyContext, declared: HMIRExprID) -> bool {
-    let HMIRExprKind::Type(ty) = body.expr(declared).kind() else {
+    let HMIRExprKind::Type(ty) = &body.expr(declared).kind else {
         return false;
     };
-    let HMIRExprTypeKind::ReferenceTo { mut inner, .. } = *ty.kind() else {
+    let HMIRExprTypeKind::ReferenceTo { inner, .. } = &ty.kind else {
         return false;
     };
+    let mut inner = *inner;
     loop {
-        match body.expr(inner).kind() {
+        match &body.expr(inner).kind {
             HMIRExprKind::Hole(_) => return true,
-            HMIRExprKind::Type(ty) => match ty.kind() {
+            HMIRExprKind::Type(ty) => match &ty.kind {
                 HMIRExprTypeKind::Nominal(nominal) if !nominal.is_strong() => {
                     inner = *nominal.inner()
                 }
@@ -276,7 +277,7 @@ fn declare(
         return Err(hmir_error(span, &typecheck::INCOMPLETE_TYPE, subject));
     }
 
-    let storage = emit::storage::allocate(context, ty, local.name().cloned(), span)?;
+    let storage = emit::storage::allocate(context, ty, local.name.clone(), span)?;
     emit::storage::bind_local(context, local_id, storage.clone());
 
     Ok(storage)
@@ -413,13 +414,13 @@ fn eval_statements(
                         format!("type '{}'", types::name(context.env(), ty)),
                         "a runtime expression".into(),
                     );
-                    let span = body.expr(*statement).span();
-                    return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, subject).into());
+                    let span = &body.expr(*statement).span;
+                    return Err(hmir_error(&span, &typecheck::INVALID_CONTEXT, subject).into());
                 }
                 if !context.env().is_reference(value.ty()) && context.env().is_nodrop(value.ty()) {
                     let ty = types::name(context.env(), value.ty());
-                    let span = body.expr(*statement).span();
-                    return Err(hmir_error(span, &typecheck::NODROP_DISCARDED, ty).into());
+                    let span = &body.expr(*statement).span;
+                    return Err(hmir_error(&span, &typecheck::NODROP_DISCARDED, ty).into());
                 }
             }
         };
@@ -440,11 +441,11 @@ pub(crate) fn eval_scoped(
     expected: Option<HMIRTypeID>,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let node = body.expr(expr);
-    if matches!(node.kind(), HMIRExprKind::Block { scoped: true, .. }) {
+    if matches!(&node.kind, HMIRExprKind::Block { scoped: true, .. }) {
         return eval_expected(context, body, expr, expected);
     }
 
-    let span = node.span();
+    let span = &node.span;
     emit::open_scope(context);
     let result = eval_expected(context, body, expr, expected);
     let result = if place {
@@ -466,5 +467,5 @@ pub(crate) fn eval_scoped(
             )
         })
     };
-    closing(context, body, result, span)
+    closing(context, body, result, &span)
 }

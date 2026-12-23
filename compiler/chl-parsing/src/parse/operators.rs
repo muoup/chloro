@@ -1,81 +1,42 @@
 use super::types::TagScope;
 use crate::parse::ParserData;
-use crate::{log::parse_point_error, next_kind, try_next};
+use crate::{next_kind, try_next};
 use chl_hir::ast::expression::{HIRBinOp, HIRUnOp};
-use chl_hir::ast::types::PointerKind;
-use chl_hir::ast::types::DeclaredContextuality;
+use chl_hir::ast::types::{DeclaredContextuality, PointerKind};
 use chl_log::CHLResult;
-use chl_log::catalogue::parse::*;
-use chl_tokens::token::{OperatorType, PunctuatorType, TokenKind};
+use chl_tokens::token::{OperatorType, TokenKind};
 use chl_tokens::{keyword, operator, punctuator};
 
-use crate::parse::expressions::parse_pattern;
 use crate::parse::types::{TypePosition, parse_abstract_type, starts_type};
 
-#[derive(Debug, Clone)]
-pub(crate) enum PrecOperator {
-    BinOp(HIRBinOp),
+pub(crate) const EMIT_RBP: u8 = 29;
+
+pub(crate) enum PostfixOp {
     UnOp(HIRUnOp),
-    Emit(usize, DeclaredContextuality),
+    Is,
+    Call,
+    Index,
+    Access { indirect: bool },
+    ScopeAccess,
 }
 
-impl PrecOperator {
-    pub(crate) fn get_precedence(&self) -> u8 {
-        match self {
-            PrecOperator::BinOp(op) => binop_prec(op.clone()),
-            PrecOperator::UnOp(op) => unop_prec(op.clone()),
-            // Calls and member access bind before the quote, while infix operators bind after it.
-            PrecOperator::Emit(..) => 2,
-        }
-    }
+pub(crate) enum InfixOp {
+    BinOp(HIRBinOp),
+    Ternary,
 }
 
-pub(crate) fn binop_prec(op: HIRBinOp) -> u8 {
+pub(crate) fn prefix_rbp(op: &HIRUnOp) -> u8 {
     match op {
-        HIRBinOp::Access { .. } | HIRBinOp::MethodCall | HIRBinOp::ArrayIndex => 1,
-        HIRBinOp::Pipe { .. } | HIRBinOp::BackwardPipe => 2,
-        HIRBinOp::As => 3,
-
-        HIRBinOp::Multiply | HIRBinOp::Divide | HIRBinOp::Modulus => 4,
-        HIRBinOp::Add | HIRBinOp::Subtract => 5,
-
-        HIRBinOp::LShift | HIRBinOp::RShift => 6,
-        HIRBinOp::Less | HIRBinOp::Greater | HIRBinOp::LessEqual | HIRBinOp::GreaterEqual => 7,
-
-        HIRBinOp::BitAnd => 8,
-        HIRBinOp::BitXor => 9,
-        HIRBinOp::BitOr => 10,
-
-        HIRBinOp::Equal | HIRBinOp::NotEqual => 10,
-
-        HIRBinOp::LAnd => 14,
-        HIRBinOp::LOr => 15,
-
-        HIRBinOp::Assign(_) => 17,
-
-        HIRBinOp::Comma | HIRBinOp::GroupedComma => 18,
+        HIRUnOp::Move => 31,
+        HIRUnOp::ExplicitCast(_) => 27,
+        _ => 29,
     }
 }
 
-pub(crate) fn unop_prec(op: HIRUnOp) -> u8 {
-    match op {
-        HIRUnOp::PostIncrement(_) => 1,
-        HIRUnOp::Escape => 1,
-        HIRUnOp::Move => 1,
-
-        HIRUnOp::PreIncrement(_) => 2,
-        HIRUnOp::BNot => 2,
-        HIRUnOp::LNot => 2,
-        HIRUnOp::Negative => 2,
-        HIRUnOp::Dereference => 2,
-        HIRUnOp::AddressOf(_) => 2,
-
-        HIRUnOp::Is(_) => 3,
-        HIRUnOp::ExplicitCast(_) => 3,
-    }
-}
-
-pub(crate) fn parse_prefix_unop(data: &mut ParserData, allow_cast: bool) -> CHLResult<Option<HIRUnOp>> {
+pub(crate) fn parse_prefix_unop(
+    data: &mut ParserData,
+    allow_cast: bool,
+) -> CHLResult<Option<HIRUnOp>> {
     Ok(match &next_kind!(data.tokens)? {
         TokenKind::Operator(op) => match op {
             OperatorType::Ampersand => {
@@ -100,7 +61,6 @@ pub(crate) fn parse_prefix_unop(data: &mut ParserData, allow_cast: bool) -> CHLR
             }
         },
 
-        // Maybe a type cast
         punctuator!(OpenParen) if allow_cast => {
             let pre_index = data.tokens.index - 1;
 
@@ -147,45 +107,30 @@ pub(crate) fn parse_prefix_unop(data: &mut ParserData, allow_cast: bool) -> CHLR
     })
 }
 
-pub(crate) fn parse_postfix_unop(data: &mut ParserData) -> CHLResult<Option<HIRUnOp>> {
-    let Some(token) = data.tokens.next() else {
-        return Ok(None);
-    };
-
-    Ok(match &token.kind {
-        operator!(Is) => {
-            let pattern = parse_pattern(data)?;
-            Some(HIRUnOp::Is(Box::new(pattern)))
-        }
-
-        TokenKind::Operator(op) => match op {
-            OperatorType::Increment => Some(HIRUnOp::PostIncrement(1)),
-            OperatorType::Decrement => Some(HIRUnOp::PostIncrement(-1)),
-            OperatorType::Exclamation if !data.c_mode => Some(HIRUnOp::Escape),
-
-            _ => {
-                data.tokens.back();
-                None
-            }
-        },
-
-        _ => {
-            data.tokens.back();
-            None
-        }
-    })
+pub(crate) fn peek_postfix(data: &ParserData) -> Option<(u8, PostfixOp)> {
+    let token = data.tokens.peek()?;
+    match &token.kind {
+        operator!(ScopeRes) => Some((32, PostfixOp::ScopeAccess)),
+        punctuator!(OpenParen) => Some((30, PostfixOp::Call)),
+        punctuator!(OpenBracket) => Some((30, PostfixOp::Index)),
+        operator!(Access) => Some((30, PostfixOp::Access { indirect: false })),
+        operator!(Arrow) => Some((30, PostfixOp::Access { indirect: true })),
+        operator!(Increment) => Some((30, PostfixOp::UnOp(HIRUnOp::PostIncrement(1)))),
+        operator!(Decrement) => Some((30, PostfixOp::UnOp(HIRUnOp::PostIncrement(-1)))),
+        operator!(Exclamation) if !data.c_mode => Some((30, PostfixOp::UnOp(HIRUnOp::Escape))),
+        operator!(Is) => Some((26, PostfixOp::Is)),
+        _ => None,
+    }
 }
 
-fn op_to_binop(data: &ParserData, op: OperatorType) -> CHLResult<HIRBinOp> {
-    Ok(match op {
+fn op_to_binop(op: OperatorType) -> Option<HIRBinOp> {
+    Some(match op {
         OperatorType::Plus => HIRBinOp::Add,
         OperatorType::Minus => HIRBinOp::Subtract,
         OperatorType::Asterisk => HIRBinOp::Multiply,
         OperatorType::Slash => HIRBinOp::Divide,
         OperatorType::Percent => HIRBinOp::Modulus,
 
-        OperatorType::Access => HIRBinOp::Access { indirect: false },
-        OperatorType::Arrow => HIRBinOp::Access { indirect: true },
         OperatorType::Comma => HIRBinOp::Comma,
 
         OperatorType::Equal => HIRBinOp::Equal,
@@ -203,58 +148,88 @@ fn op_to_binop(data: &ParserData, op: OperatorType) -> CHLResult<HIRBinOp> {
         OperatorType::DoubleBar => HIRBinOp::LOr,
         OperatorType::DoubleAmpersand => HIRBinOp::LAnd,
 
-        OperatorType::Pipe => HIRBinOp::Pipe { index: 0, emit: None },
+        OperatorType::Pipe => HIRBinOp::Pipe {
+            index: 0,
+            emit: None,
+        },
         OperatorType::BackwardPipe => HIRBinOp::BackwardPipe,
 
-        _ => {
-            return parse_point_error(
-                &data.tokens,
-                &EXPECTED_SYNTAX,
-                ("a supported binary operator".into(), None),
-            );
-        }
+        _ => return None,
     })
 }
 
-pub(crate) fn parse_binop(data: &mut ParserData) -> CHLResult<HIRBinOp> {
-    Ok(match next_kind!(data.tokens).cloned() {
-        Ok(keyword!(As)) if !data.c_mode && !data.in_include() => HIRBinOp::As,
-        Ok(TokenKind::Operator(OperatorType::Comma)) => {
-            if data.get_comma_mode() {
-                op_to_binop(data, OperatorType::Comma)?
-            } else {
-                data.tokens.back();
-                return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("an expression operator".into(), Some("in this expression".into())));
-            }
+fn infix_bp(op: &HIRBinOp) -> (u8, u8) {
+    match op {
+        HIRBinOp::Comma | HIRBinOp::GroupedComma => (2, 3),
+        HIRBinOp::Assign(_) => (4, 4),
+        HIRBinOp::LOr => (8, 9),
+        HIRBinOp::LAnd => (10, 11),
+        HIRBinOp::BitOr | HIRBinOp::Equal | HIRBinOp::NotEqual => (12, 13),
+        HIRBinOp::BitXor => (14, 15),
+        HIRBinOp::BitAnd => (16, 17),
+        HIRBinOp::Less | HIRBinOp::Greater | HIRBinOp::LessEqual | HIRBinOp::GreaterEqual => {
+            (18, 19)
         }
-        // Handle >> as shift operator (two consecutive Greater tokens)
-        Ok(TokenKind::Operator(OperatorType::Greater)) => {
-            if let Some(next) = data.tokens.peek() {
-                if matches!(next.kind, TokenKind::Operator(OperatorType::Greater)) {
-                    data.tokens.next(); // consume the second Greater
-                    HIRBinOp::RShift
-                } else {
-                    HIRBinOp::Greater
-                }
+        HIRBinOp::LShift | HIRBinOp::RShift => (20, 21),
+        HIRBinOp::Add | HIRBinOp::Subtract => (22, 23),
+        HIRBinOp::Multiply | HIRBinOp::Divide | HIRBinOp::Modulus => (24, 25),
+        HIRBinOp::As => (26, 27),
+        HIRBinOp::Pipe { .. } | HIRBinOp::BackwardPipe => (28, 29),
+        HIRBinOp::Access { .. } | HIRBinOp::MethodCall | HIRBinOp::ArrayIndex => (30, 31),
+    }
+}
+
+pub(crate) fn next_infix(data: &mut ParserData, min_bp: u8) -> Option<(u8, InfixOp)> {
+    let saved = data.tokens.index;
+    let kind = data.tokens.next()?.kind.clone();
+
+    let (bp, op) = match kind {
+        punctuator!(QuestionMark) => ((6, 6), InfixOp::Ternary),
+        keyword!(As) if !data.c_mode && !data.in_include() => {
+            (infix_bp(&HIRBinOp::As), InfixOp::BinOp(HIRBinOp::As))
+        }
+        TokenKind::Operator(OperatorType::Comma) => {
+            if !data.get_comma_mode() {
+                data.tokens.index = saved;
+                return None;
+            }
+            (infix_bp(&HIRBinOp::Comma), InfixOp::BinOp(HIRBinOp::Comma))
+        }
+        TokenKind::Operator(OperatorType::Greater) => {
+            let op = if data
+                .tokens
+                .peek()
+                .is_some_and(|next| matches!(next.kind, operator!(Greater)))
+            {
+                data.tokens.next();
+                HIRBinOp::RShift
             } else {
                 HIRBinOp::Greater
-            }
+            };
+            (infix_bp(&op), InfixOp::BinOp(op))
         }
-        // Handle << as shift operator (two consecutive Less tokens)
-        Ok(TokenKind::Operator(OperatorType::Less)) => {
-            if let Some(next) = data.tokens.peek() {
-                if matches!(next.kind, TokenKind::Operator(OperatorType::Less)) {
-                    data.tokens.next(); // consume the second Less
-                    HIRBinOp::LShift
-                } else {
-                    HIRBinOp::Less
-                }
+        TokenKind::Operator(OperatorType::Less) => {
+            let op = if data
+                .tokens
+                .peek()
+                .is_some_and(|next| matches!(next.kind, operator!(Less)))
+            {
+                data.tokens.next();
+                HIRBinOp::LShift
             } else {
                 HIRBinOp::Less
-            }
+            };
+            (infix_bp(&op), InfixOp::BinOp(op))
         }
-        // 'x |>(1) f(_, y)' pipes into the argument at that index
-        Ok(TokenKind::Operator(OperatorType::Pipe)) => {
+        TokenKind::Operator(OperatorType::Pipe) => {
+            let bp = infix_bp(&HIRBinOp::Pipe {
+                index: 0,
+                emit: None,
+            });
+            if bp.0 < min_bp {
+                data.tokens.index = saved;
+                return None;
+            }
             let index = data.tokens.index;
             let index = match (
                 data.tokens.slice.get(index).map(|token| &token.kind),
@@ -266,9 +241,8 @@ pub(crate) fn parse_binop(data: &mut ParserData) -> CHLResult<HIRBinOp> {
                     Some(TokenKind::IntLiteral(literal)),
                     Some(punctuator!(CloseParen)),
                 ) => {
-                    let argument = literal.magnitude as u32;
                     data.tokens.index = index + 3;
-                    argument
+                    literal.magnitude as u32
                 }
                 _ => 0,
             };
@@ -277,38 +251,41 @@ pub(crate) fn parse_binop(data: &mut ParserData) -> CHLResult<HIRBinOp> {
             } else {
                 take_emit(data)
             };
-            HIRBinOp::Pipe { index, emit }
+            return Some((bp.1, InfixOp::BinOp(HIRBinOp::Pipe { index, emit })));
         }
-        Ok(TokenKind::Operator(op)) => op_to_binop(data, op)?,
-        Ok(TokenKind::Punctuator(punc)) => {
-            data.tokens.back();
-            match punc {
-                PunctuatorType::OpenBracket => HIRBinOp::ArrayIndex,
-                PunctuatorType::OpenParen => HIRBinOp::MethodCall,
-
-                _ => {
-                    return parse_point_error(
-                        &data.tokens,
-                        &EXPECTED_SYNTAX,
-                        ("a supported binary operator".into(), None),
-                    );
-                }
-            }
+        TokenKind::Operator(op) => {
+            let Some(op) = op_to_binop(op) else {
+                data.tokens.index = saved;
+                return None;
+            };
+            (infix_bp(&op), InfixOp::BinOp(op))
         }
-        Ok(TokenKind::Assignment(op)) => {
+        TokenKind::Assignment(op) => {
             let op = match op {
-                Some(op) => Some(Box::new(op_to_binop(data, op)?)),
+                Some(op) => match op_to_binop(op) {
+                    Some(op) => Some(Box::new(op)),
+                    None => {
+                        data.tokens.index = saved;
+                        return None;
+                    }
+                },
                 None => None,
             };
-
-            HIRBinOp::Assign(op)
+            let binop = HIRBinOp::Assign(op);
+            (infix_bp(&binop), InfixOp::BinOp(binop))
         }
-
         _ => {
-            data.tokens.back();
-            return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("an expression operator".into(), Some("in this expression".into())));
+            data.tokens.index = saved;
+            return None;
         }
-    })
+    };
+
+    if bp.0 < min_bp {
+        data.tokens.index = saved;
+        return None;
+    }
+
+    Some((bp.1, op))
 }
 
 pub(super) fn qualifier(data: &mut ParserData) -> DeclaredContextuality {

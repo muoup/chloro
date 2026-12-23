@@ -79,7 +79,7 @@ pub(crate) fn eval_case(
     id: HMIRExprID,
     statement: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let span = body.expr(id).span();
+    let span = &body.expr(id).span;
     let target = match context.context() {
         FnContext::Comptime(comptime) if comptime.switch().is_some() => {
             return eval(context, body, statement);
@@ -91,16 +91,16 @@ pub(crate) fn eval_case(
     };
     let Some((depth, target)) = target else {
         let required = ("case label".into(), "an enclosing switch statement".into());
-        return Err(hmir_error(span, &typecheck::REQUIRED_CONTEXT, required).into());
+        return Err(hmir_error(&span, &typecheck::REQUIRED_CONTEXT, required).into());
     };
     if context.runtime().defers_past(depth) {
         let invalid = (
             "case label".into(),
             "the scope of a deferred expression".into(),
         );
-        return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, invalid).into());
+        return Err(hmir_error(&span, &typecheck::INVALID_CONTEXT, invalid).into());
     }
-    emit::runtime::flow::jump(context, target, span);
+    emit::runtime::flow::jump(context, target, &span);
     emit::runtime::flow::switch_to(context, target);
     eval(context, body, statement)?.map(context, move |context, _| Ok(value::unit(context.env())))
 }
@@ -112,7 +112,7 @@ fn collect(
     integer: HMIRIntType,
     labels: &mut Vec<CaseLabel>,
 ) -> CHLResult<()> {
-    let children = match body.expr(id).kind() {
+    let children = match &body.expr(id).kind {
         HMIRExprKind::Case {
             value: expr,
             body: child,
@@ -126,7 +126,7 @@ fn collect(
                     None => ("default label".into(), "switch statement".into()),
                 };
                 return Err(hmir_error(
-                    body.expr(expr.unwrap_or(id)).span(),
+                    &body.expr(expr.unwrap_or(id)).span,
                     &typecheck::DUPLICATE_ITEM,
                     duplicate,
                 ));
@@ -164,7 +164,7 @@ fn case_value(
         _ => {
             let expected = ("switch case".into(), "integer".into());
             Err(hmir_error(
-                body.expr(expr).span(),
+                &body.expr(expr).span,
                 &catalogue::mir::EXPECTED_CONSTANT,
                 expected,
             ))
@@ -276,8 +276,8 @@ pub(crate) fn seek(
         context.comptime_mut().activate_case();
         return eval(context, body, id);
     }
-    let span = body.expr(id).span();
-    match body.expr(id).kind() {
+    let span = &body.expr(id).span;
+    match &body.expr(id).kind {
         HMIRExprKind::Case {
             body: statement, ..
         }
@@ -288,7 +288,7 @@ pub(crate) fn seek(
             statements,
             scoped,
             yields,
-        } => eval_block(context, body, span, statements, *scoped, *yields, None),
+        } => eval_block(context, body, &span, &statements, *scoped, *yields, None),
         HMIRExprKind::If {
             then_branch,
             else_branch,
@@ -305,7 +305,7 @@ pub(crate) fn seek(
             condition,
             body: loop_body,
             ..
-        } => seek_loop(context, body, *condition, *loop_body, None, span),
+        } => seek_loop(context, body, *condition, *loop_body, None, &span),
         HMIRExprKind::For {
             condition,
             increment,
@@ -317,7 +317,7 @@ pub(crate) fn seek(
             *condition,
             *loop_body,
             Some(*increment),
-            span,
+            &span,
         ),
         _ => Ok(Evaluation::Ready(value::unit(context.env()))),
     }

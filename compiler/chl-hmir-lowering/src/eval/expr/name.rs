@@ -1,6 +1,6 @@
 use chl_hir::{
     ast::types::HIRTagKind,
-    intrinsic_types::{HIRIntrinsicType, INTRINSIC_TYPES},
+    intrinsic_types::{HIRIntrinsicType, resolve_intrinsic_type},
 };
 use chl_hmir::{
     HMIRBodyContext, HMIRDeclarationRole, HMIRDefID,
@@ -74,21 +74,21 @@ pub(crate) fn intrinsic_type(
     name: &str,
     span: &TokenRange,
 ) -> Option<HMIRTypeID> {
-    let (_, intrinsic) = INTRINSIC_TYPES
-        .iter()
-        .find(|(builtin, _)| *builtin == name)?;
-    let kind = match intrinsic(context.env().architecture())? {
+    let kind = match resolve_intrinsic_type(name, context.env().architecture())? {
         HIRIntrinsicType::Void => HMIRTypeKind::Void,
         HIRIntrinsicType::Unreachable => HMIRTypeKind::Unreachable,
         HIRIntrinsicType::Str => HMIRTypeKind::Str(None),
-        HIRIntrinsicType::Bool => HMIRTypeKind::Int(HMIRIntType::new(HMIRIntWidth::I1, false)),
-        HIRIntrinsicType::Integer { signed, bytes } => HMIRTypeKind::Int(HMIRIntType::new(
-            HMIRIntWidth::from_bytes(bytes as usize).unwrap(),
+        HIRIntrinsicType::Bool => HMIRTypeKind::Int(HMIRIntType {
+            width: HMIRIntWidth::I1,
+            signed: false,
+        }),
+        HIRIntrinsicType::Integer { signed, bytes } => HMIRTypeKind::Int(HMIRIntType {
+            width: HMIRIntWidth::from_bytes(bytes as usize).unwrap(),
             signed,
-        )),
-        HIRIntrinsicType::Float { bytes } => HMIRTypeKind::Float(HMIRFloatType::new(
-            HMIRFloatWidth::from_bytes(bytes as usize).unwrap(),
-        )),
+        }),
+        HIRIntrinsicType::Float { bytes } => HMIRTypeKind::Float(HMIRFloatType {
+            width: HMIRFloatWidth::from_bytes(bytes as usize).unwrap(),
+        }),
         HIRIntrinsicType::Builtin { size, alignment } => HMIRTypeKind::Builtin {
             name: name.to_string(),
             size,
@@ -97,13 +97,13 @@ pub(crate) fn intrinsic_type(
     };
     Some(types::realize_type(
         context.env_mut(),
-        HMIRType::new(
+        HMIRType {
             kind,
-            HMIRTypeQualifiers::default(),
-            HMIRTypeTraits::default(),
-            span.clone(),
-            Some(name.to_string()),
-        ),
+            qualifiers: HMIRTypeQualifiers::default(),
+            traits: HMIRTypeTraits::default(),
+            decl_span: span.clone(),
+            debug_name: Some(name.to_string()),
+        },
     ))
 }
 
@@ -119,9 +119,9 @@ pub(crate) fn resolve(
         if let Some(tag) = tag {
             let def = context.env().symbols().resolve_definition(first);
             if def
-                .declarations()
+                .declarations
                 .iter()
-                .any(|decl| decl.tag() != Some(tag))
+                .any(|decl| decl.tag != Some(tag))
             {
                 return Err(hmir_error(
                     span,
@@ -132,10 +132,10 @@ pub(crate) fn resolve(
         }
         let symbols = context.env().symbols();
         let defines = |id: &&HMIRDefID| {
-            let declarations = symbols.resolve_definition(**id).declarations();
+            let declarations = &symbols.resolve_definition(**id).declarations;
             declarations
                 .iter()
-                .any(|decl| decl.role() == HMIRDeclarationRole::Definition)
+                .any(|decl| decl.role == HMIRDeclarationRole::Definition)
         };
         let multiple_definitions = ids.iter().filter(defines).count() > 1;
         for other in rest {
@@ -208,8 +208,8 @@ fn qualified_constructor(
             let source = context.source();
             let ids = context.env_mut().symbols_mut().lookup(source, &parent, Some(tag));
             if !ids.iter().any(|id| {
-                context.env().symbols().resolve_definition(*id).declarations().iter()
-                    .any(|decl| decl.tag() == Some(tag))
+                context.env().symbols().resolve_definition(*id).declarations.iter()
+                    .any(|decl| decl.tag == Some(tag))
             }) {
                 continue;
             }

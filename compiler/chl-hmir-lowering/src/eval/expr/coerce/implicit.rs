@@ -197,8 +197,8 @@ fn step(
         (
             HMIRTypeKind::Function { signature: from, .. },
             HMIRTypeKind::Function { signature: to, .. },
-        ) if from.stage() == HMIRFunctionStage::Runtime
-            && to.stage() == HMIRFunctionStage::Comptime =>
+        ) if from.stage == HMIRFunctionStage::Runtime
+            && to.stage == HMIRFunctionStage::Comptime =>
         {
             eta(context, value, &from, &to, target, span)
         }
@@ -235,7 +235,7 @@ fn step(
                 ..
             },
         ) if same_move
-            && from.width() != HMIRIntWidth::I1
+            && from.width != HMIRIntWidth::I1
             && matches!(value.kind(), HMIRValueKind::Immediate(HMIRImmValue::Int(0))) =>
         {
             Ok(Coercion::Applied(HMIRValue::new(
@@ -244,7 +244,7 @@ fn step(
             )))
         }
         (HMIRTypeKind::PointerTo { .. }, HMIRTypeKind::Int(to))
-            if same_move && to.width() == HMIRIntWidth::I1 =>
+            if same_move && to.width == HMIRIntWidth::I1 =>
         {
             Ok(truth(context, value, span)?.map(|value| value.with_ty(target)))
         }
@@ -253,7 +253,7 @@ fn step(
             to @ (HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_)),
         ) if same_move => {
             if let HMIRTypeKind::Int(to) = to
-                && to.width() == HMIRIntWidth::I1
+                && to.width == HMIRIntWidth::I1
             {
                 return Ok(truth(context, value, span)?.map(|value| value.with_ty(target)));
             }
@@ -290,18 +290,18 @@ fn to_staged(
     let referent = env.referent(source);
     if env.strong_id(referent).is_none()
         && let HMIRTypeKind::Function { signature: from, .. } = env.resolve_kind(referent)
-        && from.stage() == HMIRFunctionStage::Runtime
-        && from.params().is_empty()
-        && (env.same_type(*from.return_type(), result) || discards(env, *from.return_type(), result))
+        && from.stage == HMIRFunctionStage::Runtime
+        && from.params.is_empty()
+        && (env.same_type(from.return_type, result) || discards(env, from.return_type, result))
     {
         let from = from.clone();
-        let to = HMIRFnSignature::new(
-            HMIRFunctionStage::Comptime,
-            Vec::new(),
-            target,
-            false,
-            from.contract().clone(),
-        );
+        let to = HMIRFnSignature {
+            stage: HMIRFunctionStage::Comptime,
+            params: Vec::new(),
+            return_type: target,
+            variadic: false,
+            contract: from.contract.clone(),
+        };
         return eta(context, value, &from, &to, target, span);
     }
     if !context.is_runtime() && !staged::is_code(context, source) {
@@ -372,8 +372,8 @@ fn from_reference(
                 signature: to_sig, ..
             },
         ) if anonymous => {
-            if from.stage() == HMIRFunctionStage::Runtime
-                && to_sig.stage() == HMIRFunctionStage::Comptime
+            if from.stage == HMIRFunctionStage::Runtime
+                && to_sig.stage == HMIRFunctionStage::Comptime
             {
                 let from = from.clone();
                 eta(context, value, &from, to_sig, target, span)
@@ -434,20 +434,20 @@ fn eta(
     span: &TokenRange,
 ) -> CHLResult<Coercion> {
     let env = context.env();
-    let HMIRTypeKind::Staged(result, result_mode) = *env.resolve_kind(*to.return_type()) else {
+    let HMIRTypeKind::Staged(result, result_mode) = *env.resolve_kind(to.return_type) else {
         return Ok(Coercion::Unapplied(value));
     };
-    if from.is_variadic() {
+    if from.variadic {
         return Ok(Coercion::Unapplied(value));
     }
-    let specialization = if from.params().iter().any(|param| param.comptime()) {
+    let specialization = if from.params.iter().any(|param| param.comptime) {
         let Some(callee) = comptime::known(context, &value) else {
             return Ok(Coercion::Unapplied(value));
         };
         let expected = to
-            .params()
+            .params
             .iter()
-            .map(|param| staged::unlift(context.env(), *param.ty()))
+            .map(|param| staged::unlift(context.env(), param.ty))
             .collect::<Vec<_>>();
         let Some(specialization) =
             dependent::specialize_callback(context, callee, &expected, span)?
@@ -462,22 +462,25 @@ fn eta(
         .as_ref()
         .map_or(from, |(signature, _)| signature);
     let env = context.env();
-    let Some(returned) = staged::eta_result(env, from, to.params().len()) else {
+    let Some(returned) = staged::eta_result(env, from, to.params.len()) else {
         return Ok(Coercion::Unapplied(value));
     };
     let discarding = discards(env, returned, result);
-    let mut params = Vec::with_capacity(from.params().len());
-    for (param, expected) in from.params().iter().zip(to.params()) {
-        let ty = match *context.env().resolve_kind(*expected.ty()) {
+    let mut params = Vec::with_capacity(from.params.len());
+    for (param, expected) in from.params.iter().zip(&to.params) {
+        let ty = match *context.env().resolve_kind(expected.ty) {
             HMIRTypeKind::Staged(_, input_mode) => {
                 if input_mode > result_mode {
                     return Ok(Coercion::Unapplied(value));
                 }
-                staged::code_type(context.env_mut(), *param.ty(), input_mode, span)?
+                staged::code_type(context.env_mut(), param.ty, input_mode, span)?
             }
-            _ => *param.ty(),
+            _ => param.ty,
         };
-        params.push(HMIRFnParam::new(false, ty));
+        params.push(HMIRFnParam {
+            comptime: false,
+            ty,
+        });
     }
     let result = staged::code_type(
         context.env_mut(),
@@ -485,13 +488,13 @@ fn eta(
         result_mode,
         span,
     )?;
-    let lifted = HMIRFnSignature::new(
-        HMIRFunctionStage::Comptime,
+    let lifted = HMIRFnSignature {
+        stage: HMIRFunctionStage::Comptime,
         params,
-        result,
-        from.is_variadic(),
-        from.contract().clone(),
-    );
+        return_type: result,
+        variadic: from.variadic,
+        contract: from.contract.clone(),
+    };
     if !signatures_alike(context.env(), &lifted, to) {
         return Ok(Coercion::Unapplied(value));
     }
@@ -506,7 +509,7 @@ fn eta(
             };
             value::into_application(callee).unwrap_or_else(|callee| HMIRApplication {
                 callee: Box::new(callee),
-                args: vec![None; from.params().len()],
+                args: vec![None; from.params.len()],
             })
         }
     };
@@ -598,17 +601,17 @@ fn discard(
     let (Some(from), Some(to)) = (signature(env, value.ty()), signature(env, target)) else {
         return Ok(Coercion::Unapplied(value));
     };
-    let result = *from.return_type();
-    if !discards(env, result, *to.return_type()) {
+    let result = from.return_type;
+    if !discards(env, result, to.return_type) {
         return Ok(Coercion::Unapplied(value));
     }
-    let discarding = HMIRFnSignature::new(
-        from.stage(),
-        from.params().to_vec(),
-        *to.return_type(),
-        from.is_variadic(),
-        from.contract().clone(),
-    );
+    let discarding = HMIRFnSignature {
+        stage: from.stage,
+        params: from.params.to_vec(),
+        return_type: to.return_type,
+        variadic: from.variadic,
+        contract: from.contract.clone(),
+    };
     if !signatures_alike(env, &discarding, to) {
         return Ok(Coercion::Unapplied(value));
     }

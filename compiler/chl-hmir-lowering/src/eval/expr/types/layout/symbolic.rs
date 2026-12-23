@@ -87,31 +87,31 @@ fn resolve_source(
             let source_def = unit
                 .resolve_def(*def)
                 .expect("completing global exists in its unit");
-            let HMIRDefKind::ComptimeGlobal(global) = declaration::canonical(source_def).kind()
+            let HMIRDefKind::ComptimeGlobal(global) = &declaration::canonical(source_def).kind
             else {
                 return Ok(None);
             };
             let form = Form {
                 source: Some(def.brand()),
-                ..Form::new(global.body(), global.initializer())
+                ..Form::new(&global.body, global.initializer)
             };
             resolve_form(context, form, span)
         }
         CompletingSource::Template { def, args } => {
             let function = symbol::function(context.env_mut(), *def)?;
-            let Some(definition) = function.def() else {
+            let Some(definition) = &function.def else {
                 return Ok(None);
             };
             let scope = AliasScope {
                 def: *def,
                 function: &function,
-                arguments: vec![None; function.params().len()],
+                arguments: vec![None; function.params.len()],
                 values: args.iter().cloned().map(Some).collect(),
                 parent: None,
             };
             let form = Form {
-                body: function.body(),
-                expr: definition.root(),
+                body: &function.body,
+                expr: definition.root,
                 scope: Some(&scope),
                 source: Some(def.brand()),
                 argument: false,
@@ -138,11 +138,11 @@ fn resolve_form(
         None => return Ok(None),
     };
 
-    match form.body.expr(form.expr).kind() {
+    match &form.body.expr(form.expr).kind {
         HMIRExprKind::BindType { ty, .. } => resolve_form(context, form.at(*ty), span),
         HMIRExprKind::Type(ty) => {
             let arch = context.env().architecture();
-            match ty.kind() {
+            match &ty.kind {
                 HMIRExprTypeKind::Void
                 | HMIRExprTypeKind::Unreachable
                 | HMIRExprTypeKind::Str(_)
@@ -151,10 +151,10 @@ fn resolve_form(
                 | HMIRExprTypeKind::Dependent
                 | HMIRExprTypeKind::Function { .. } => Ok(Some(1)),
                 HMIRExprTypeKind::Int(int_ty) => {
-                    Ok(Some(mir_int(int_ty.width()).bytes().min(arch.pointer_size())))
+                    Ok(Some(mir_int(int_ty.width).bytes().min(arch.pointer_size())))
                 }
                 HMIRExprTypeKind::Float(float_ty) => Ok(Some(
-                    mir_float(float_ty.width()).bytes().min(arch.pointer_size()),
+                    mir_float(float_ty.width).bytes().min(arch.pointer_size()),
                 )),
                 HMIRExprTypeKind::PointerTo { .. } | HMIRExprTypeKind::ReferenceTo { .. } => {
                     Ok(Some(arch.pointer_alignment()))
@@ -168,13 +168,13 @@ fn resolve_form(
                     resolve_form(context, form.at(*element), span)
                 }
                 HMIRExprTypeKind::Struct { fields, packed } => {
-                    resolve_aggregate(context, form, fields, true, *packed, span)
+                    resolve_aggregate(context, form, &fields, true, *packed, span)
                 }
                 HMIRExprTypeKind::Union { fields, packed } => {
-                    resolve_aggregate(context, form, fields, false, *packed, span)
+                    resolve_aggregate(context, form, &fields, false, *packed, span)
                 }
                 HMIRExprTypeKind::TaggedUnion { fields } => {
-                    resolve_aggregate(context, form, fields, false, false, span)
+                    resolve_aggregate(context, form, &fields, false, false, span)
                 }
                 HMIRExprTypeKind::Undefined(_) => Ok(None),
             }
@@ -195,16 +195,16 @@ fn resolve_form(
                         function.signature(),
                         &curried,
                         form.body,
-                        args,
-                        named,
+                        &args,
+                        &named,
                         &symbol::name(context.env(), def),
-                        form.body.expr(form.expr).span(),
+                        &form.body.expr(form.expr).span,
                     ) else {
                         return Ok(None);
                     };
                     let scope = pattern::bind_alias(form, def, &function, &curried, bound);
                     let expanded = Form {
-                        body: function.body(),
+                        body: &function.body,
                         expr: root,
                         scope: Some(&scope),
                         source: Some(def.brand()),
@@ -242,19 +242,19 @@ fn resolve_aggregate(
     }
     let mut alignment = 1usize;
     for field in fields {
-        if !field.has_payload() {
+        if !field.has_payload {
             continue;
         }
-        if let Some(width) = field.bit_width()
-            && (width == 0 || field.name().is_none())
+        if let Some(width) = field.bit_width
+            && (width == 0 || field.name.is_none())
         {
             continue;
         }
-        let field_form = form.at(*field.ty());
+        let field_form = form.at(field.ty);
         let field_alignment = if is_struct
             && let Some(Substituted::Form(resolved)) = field_form.resolve()
-            && let HMIRExprKind::Type(ty) = resolved.body.expr(resolved.expr).kind()
-            && let HMIRExprTypeKind::Undefined(HMIRUndefined::Array { element }) = ty.kind()
+            && let HMIRExprKind::Type(ty) = &resolved.body.expr(resolved.expr).kind
+            && let HMIRExprTypeKind::Undefined(HMIRUndefined::Array { element }) = &ty.kind
         {
             resolve_form(context, resolved.at(*element), span)?
         } else {
@@ -283,11 +283,11 @@ fn resolve_callee(
     };
     let expr = callee_form.body.expr(callee_form.expr);
     let source = callee_form.source.unwrap_or_else(|| context.source());
-    match expr.kind() {
+    match &expr.kind {
         HMIRExprKind::Def(def) => Ok(Some((*def, Vec::new()))),
         HMIRExprKind::Name { name: ident, tag } => {
             let def = context.relocated(source, |context| {
-                name::resolve(context, expr.span(), ident, *tag)
+                name::resolve(context, &expr.span, &ident, *tag)
             })?;
             Ok(def.map(|def| (def, Vec::new())))
         }
@@ -307,8 +307,8 @@ fn layout_body(function: &HMIRFunction) -> Option<HMIRExprID> {
     if !function.returns_type() {
         return None;
     }
-    let root = function.def()?.root();
-    matches!(function.body().expr(root).kind(), HMIRExprKind::Type(_)).then_some(root)
+    let root = function.def.as_ref()?.root;
+    matches!(&function.body.expr(root).kind, HMIRExprKind::Type(_)).then_some(root)
 }
 
 fn extract_function(value: HMIRValue) -> Option<(HMIRDefID, Vec<Option<HMIRValue>>)> {
@@ -355,8 +355,8 @@ fn in_form_context<T>(
         .sourced(source);
     for (local, value) in bindings {
         let decl = form.body.local(local);
-        let target = storage::allocate(&mut child, value.ty(), decl.name().cloned(), decl.span())?;
-        crate::eval::storage::initialize(&mut child, &target, Some(&value), decl.span())?;
+        let target = storage::allocate(&mut child, value.ty(), decl.name.clone(), &decl.span)?;
+        crate::eval::storage::initialize(&mut child, &target, Some(&value), &decl.span)?;
         storage::bind_local(&mut child, local, target);
     }
     match run(&mut child) {
@@ -377,7 +377,7 @@ fn collect_bindings(form: Form<'_>) -> Option<Vec<(chl_hmir::body::HMIRLocalID, 
     let scope = form.scope?;
     let mut bindings = Vec::with_capacity(references.len());
     for local in references {
-        let index = scope.function.params().iter().position(|param| *param == local)?;
+        let index = scope.function.params.iter().position(|param| *param == local)?;
         let value = if let Some(arg) = scope.arguments[index] {
             match arg.resolve()? {
                 Substituted::Value(value) => value.clone(),

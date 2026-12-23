@@ -57,7 +57,7 @@ fn int_value(value: &HMIRValue, span: &TokenRange) -> CHLResult<i128> {
 }
 
 fn float_value(context: &LocalLoweringContext, value: &HMIRValue, span: &TokenRange) -> CHLResult<f64> {
-    let width = types::float_type(context.env(), value.ty()).width();
+    let width = types::float_type(context.env(), value.ty()).width;
     match value.kind() {
         HMIRValueKind::Immediate(HMIRImmValue::Float(value)) => Ok(float::round(f64::from(value), width)),
         _ => unsupported(span, "floating arithmetic on this value"),
@@ -89,7 +89,7 @@ pub fn int(
             signed,
         } => {
             let ty = types::int_type(context.env(), value.ty());
-            let width = types::float_type(context.env(), *target).width();
+            let width = types::float_type(context.env(), *target).width;
             let value = int_value(value, span)?;
             Ok(value::float(context.env(), int::to_float(value, ty, *signed, width), result))
         }
@@ -113,7 +113,7 @@ pub fn float(
 ) -> CHLResult<HMIRValue> {
     match intrinsic {
         FloatOp::Binary { op, lhs, rhs } => {
-            let width = types::float_type(context.env(), lhs.ty()).width();
+            let width = types::float_type(context.env(), lhs.ty()).width;
             let (lhs, rhs) = (float_value(context, lhs, span)?, float_value(context, rhs, span)?);
             Ok(match float::compare(*op, lhs, rhs) {
                 Some(truth) => value::int(context.env(), truth as i128, result),

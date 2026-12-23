@@ -60,7 +60,7 @@ pub(crate) fn initialize(
         HMIRTypeKind::Struct { fields: declared, .. } => {
             let require_all = env.is_nocopy(ty);
             declared.iter().enumerate().find_map(|(index, field)| {
-                let field_ty = *field.ty();
+                let field_ty = field.ty;
                 if env.is_unbounded_array(field_ty) || fields.iter().any(|(i, _)| *i == index) {
                     return None;
                 }
@@ -69,7 +69,7 @@ pub(crate) fn initialize(
                     return None;
                 }
                 let owner = types::name(env, ty);
-                let subject = match field.name() {
+                let subject = match &field.name {
                     Some(name) => format!("field '{name}' of '{owner}'"),
                     None => format!("field {index} of '{owner}'"),
                 };
@@ -85,7 +85,7 @@ pub(crate) fn initialize(
         }
         HMIRTypeKind::Union { fields: declared, .. } if fields.is_empty() => {
             let disallowed = declared.first().is_some_and(|field| {
-                env.is_nocopy(ty) || !types::is_zero_initializable(env, *field.ty())
+                env.is_nocopy(ty) || !types::is_zero_initializable(env, field.ty)
             });
             disallowed.then(|| {
                 let owner = types::name(env, ty);
@@ -128,7 +128,7 @@ fn structure(
     let mut next = 0;
     for (name, value) in fields {
         let index = match name {
-            Some(name) => match declared.iter().position(|field| field.name() == Some(name)) {
+            Some(name) => match declared.iter().position(|field| field.name.as_ref() == Some(name)) {
                 Some(index) => index,
                 None => {
                     let member = (types::name(context.env(), ty), name.to_string());
@@ -141,13 +141,13 @@ fn structure(
             let limit = ("aggregate".into(), Some(declared.len()));
             return Err(hmir_error(span, &typecheck::INITIALIZER_LIMIT, limit).into());
         };
-        if context.env().is_unbounded_array(*field.ty()) {
-            let name = field.name().map(CHLIdent::to_string).unwrap_or_default();
+        if context.env().is_unbounded_array(field.ty) {
+            let name = field.name.as_ref().map(CHLIdent::to_string).unwrap_or_default();
             let subject = (name, "cannot be initialized".into());
             return Err(hmir_error(span, &typecheck::FLEXIBLE_ARRAY_MEMBER, subject).into());
         }
         next = index + 1;
-        let member = *field.ty();
+        let member = field.ty;
         let value = field_value(context, body, *value, member).map_err(|exit| match exit {
             EvalExit::Diagnostic(error) => {
                 types::diagnostics::name_field_mismatch(context.env(), ty, member, index, error).into()
@@ -181,19 +181,19 @@ fn array(
             let member = (types::name(context.env(), ty), name.to_string());
             return Err(hmir_error(span, &typecheck::UNKNOWN_MEMBER, member).into());
         }
-        let value_span = body.expr(*value).span();
+        let value_span = &body.expr(*value).span;
         let value = eval_expected(context, body, *value, Some(element))?.complete(
             context,
             body,
             Some(element),
         )?;
         if fields.len() == 1
-            && matches!(context.env().resolve_kind(element), HMIRTypeKind::Int(int) if int.width() == HMIRIntWidth::I8)
+            && matches!(context.env().resolve_kind(element), HMIRTypeKind::Int(int) if int.width == HMIRIntWidth::I8)
             && matches!(context.env().resolve_kind(context.env().pointer_inner(value.ty()).unwrap_or_else(|| context.env().referent(value.ty()))), HMIRTypeKind::Str(_))
         {
             return Ok(Evaluation::Ready(coerce::implicit::standard(context, value, ty, span)?));
         }
-        values.push((index, coerce::implicit::standard(context, value, element, value_span)?));
+        values.push((index, coerce::implicit::standard(context, value, element, &value_span)?));
     }
     let ty = match length {
         Some(_) => ty,
@@ -244,7 +244,7 @@ fn field_value(
     value: HMIRExprID,
     ty: HMIRTypeID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let span = body.expr(value).span();
+    let span = &body.expr(value).span;
     let value = eval_expected(context, body, value, Some(ty))?.complete(context, body, Some(ty))?;
-    Ok(Evaluation::Ready(coerce::implicit::standard(context, value, ty, span)?))
+    Ok(Evaluation::Ready(coerce::implicit::standard(context, value, ty, &span)?))
 }

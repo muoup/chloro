@@ -102,10 +102,10 @@ impl Indexer<'_> {
 
         for (id, def) in unit.defs() {
             let class = def_class(def);
-            let name = def.name().name.as_str();
+            let name = def.name.name.as_str();
             let targets = self.declaration_sites(*id, def);
 
-            for declaration in def.declarations() {
+            for declaration in &def.declarations {
                 self.declaration(declaration, name, class, &targets);
                 for (body, params) in declaration_bodies(declaration) {
                     self.body(&mut env, unit, body, params);
@@ -121,10 +121,10 @@ impl Indexer<'_> {
         class: SymbolClass,
         targets: &[DeclarationSite],
     ) {
-        let Some(site) = self.name_site(declaration.span(), name, Occurrence::Last) else {
+        let Some(site) = self.name_site(&declaration.span, name, Occurrence::Last) else {
             return;
         };
-        let Some((_, start, end)) = declaration.span().source_bounds() else {
+        let Some((_, start, end)) = declaration.span.source_bounds() else {
             return;
         };
         let Some(source) = self.sources.get(&site.file) else {
@@ -161,17 +161,17 @@ impl Indexer<'_> {
 
         let mut locals = FxHashMap::default();
         for (id, local) in body.locals() {
-            let Some(name) = local.name() else {
+            let Some(name) = &local.name else {
                 continue;
             };
             let occurrence = match params.contains(&id) {
                 true => Occurrence::Last,
                 false => Occurrence::First,
             };
-            let Some(site) = self.name_site(local.span(), name.as_str(), occurrence) else {
+            let Some(site) = self.name_site(&local.span, name.as_str(), occurrence) else {
                 continue;
             };
-            let declaration = self.declaration_text(local.span(), site.name_end, Some(site.name_end));
+            let declaration = self.declaration_text(&local.span, site.name_end, Some(site.name_end));
             let Some(target) = declaration_site(&site, HMIRDeclarationRole::Definition, declaration)
             else {
                 continue;
@@ -183,9 +183,9 @@ impl Indexer<'_> {
 
         for (id, expr) in body.exprs() {
             let ty = self.lsp.as_ref().and_then(|lsp| lsp.expr_type(id)).map(str::to_owned);
-            let (name, class, targets, ty) = match expr.kind() {
+            let (name, class, targets, ty) = match &expr.kind {
                 HMIRExprKind::Local(local) if local.body() == body.id() => {
-                    let (Some(name), Some(target)) = (body.local(*local).name(), locals.get(local))
+                    let (Some(name), Some(target)) = (&body.local(*local).name, locals.get(local))
                     else {
                         continue;
                     };
@@ -204,7 +204,7 @@ impl Indexer<'_> {
                     let Some(def) = owner.resolve_def(*def_id) else {
                         continue;
                     };
-                    let name = def.name().name.to_string();
+                    let name = def.name.name.to_string();
                     let class = def_class(def);
                     (name, class, self.declaration_sites(*def_id, def), value_type(class, ty))
                 }
@@ -229,13 +229,13 @@ impl Indexer<'_> {
                 }
                 _ => {
                     if let Some(ty) = &ty {
-                        self.typed_span(expr.span(), ty);
+                        self.typed_span(&expr.span, ty);
                     }
                     continue;
                 }
             };
 
-            if let Some(site) = self.name_site(expr.span(), &name, Occurrence::Last) {
+            if let Some(site) = self.name_site(&expr.span, &name, Occurrence::Last) {
                 self.reference(site, class, targets, ty);
             }
         }
@@ -285,19 +285,19 @@ impl Indexer<'_> {
         if let Some(sites) = self.sites.get(&id) {
             return sites.clone();
         }
-        let name = def.name().name.as_str();
+        let name = def.name.name.as_str();
         let tokens = (def_class(def) == SymbolClass::Type).then(|| self.tokens(id)).flatten();
         let sites = def
-            .declarations()
+            .declarations
             .iter()
             .filter_map(|declaration| {
-                let site = self.name_site(declaration.span(), name, Occurrence::Last)?;
+                let site = self.name_site(&declaration.span, name, Occurrence::Last)?;
                 let mut text = match &tokens {
-                    Some(tokens) => self.type_text(declaration.span(), site.name_end, tokens),
-                    None => self.declaration_text(declaration.span(), site.name_end, None),
+                    Some(tokens) => self.type_text(&declaration.span, site.name_end, tokens),
+                    None => self.declaration_text(&declaration.span, site.name_end, None),
                 };
-                text.doc = self.doc(declaration.span());
-                declaration_site(&site, declaration.role(), text)
+                text.doc = self.doc(&declaration.span);
+                declaration_site(&site, declaration.role, text)
             })
             .collect::<Vec<_>>();
         self.sites.insert(id, sites.clone());
@@ -405,17 +405,17 @@ fn value_type(class: SymbolClass, ty: Option<String>) -> Option<String> {
 fn declaration_bodies(
     declaration: &HMIRDeclaration,
 ) -> Vec<(&HMIRBodyContext, &[HMIRLocalID])> {
-    match declaration.kind() {
+    match &declaration.kind {
         HMIRDefKind::Function(function) => {
-            let contract = function.signature().contract();
+            let contract = &function.signature().contract;
             vec![
-                (function.body(), function.params()),
-                (contract.body(), contract.params()),
-                (function.prototype().defaults(), &[]),
+                (&function.body, &function.params),
+                (&contract.body, &contract.params),
+                (&function.prototype.defaults, &[]),
             ]
         }
-        HMIRDefKind::Global(global) => vec![(global.body(), &[])],
-        HMIRDefKind::ComptimeGlobal(global) => vec![(global.body(), &[])],
+        HMIRDefKind::Global(global) => vec![(&global.body, &[])],
+        HMIRDefKind::ComptimeGlobal(global) => vec![(&global.body, &[])],
     }
 }
 
@@ -424,9 +424,9 @@ fn def_class(def: &HMIRDef) -> SymbolClass {
         return SymbolClass::Type;
     }
     let function = def
-        .declarations()
+        .declarations
         .iter()
-        .any(|declaration| matches!(declaration.kind(), HMIRDefKind::Function(_)));
+        .any(|declaration| matches!(&declaration.kind, HMIRDefKind::Function(_)));
     match function {
         true => SymbolClass::Function,
         false => SymbolClass::Global,

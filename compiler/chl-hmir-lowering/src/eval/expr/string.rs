@@ -48,8 +48,8 @@ fn operand(
     {
         return Ok(text.to_owned());
     }
-    let span = body.expr(expr).span();
+    let span = &body.expr(expr).span;
     let subject = format!("'{}' operand of '@temp.str_concat'", types::name(env, ty));
     let expected = "a comptime string backed by a whole literal".into();
-    Err(hmir_error(span, &typecheck::UNEXPECTED_KIND, (subject, expected)).into())
+    Err(hmir_error(&span, &typecheck::UNEXPECTED_KIND, (subject, expected)).into())
 }

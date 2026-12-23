@@ -49,7 +49,13 @@ impl HMIRUnitBuilder {
             let name = symbol.name().clone();
             let class = symbol.class();
             table.insert((name.clone(), class), def_id);
-            defs.insert(def_id, HMIRDef::new(name.clone(), Vec::new()));
+            defs.insert(
+                def_id,
+                HMIRDef {
+                    name: name.clone(),
+                    declarations: Vec::new(),
+                },
+            );
             if class == HMIRLookupClass::Ordinary {
                 ordinary.insert(name, def_id);
             }
@@ -95,17 +101,23 @@ impl HMIRUnitBuilder {
         kind: HMIRDefKind,
     ) -> HMIRDefID {
         let id = self.alloc_def_id();
-        let declaration = HMIRDeclaration::new(
+        let declaration = HMIRDeclaration {
             point,
-            span.clone(),
-            HMIRDeclarationRole::Definition,
-            None,
-            VisibilityMode::Private,
-            None,
+            span: span.clone(),
+            role: HMIRDeclarationRole::Definition,
+            tag: None,
+            visibility: VisibilityMode::Private,
+            naming: None,
             kind,
-            false,
+            overwrite: false,
+        };
+        self.defs.insert(
+            id,
+            HMIRDef {
+                name,
+                declarations: vec![declaration],
+            },
         );
-        self.defs.insert(id, HMIRDef::new(name, vec![declaration]));
         id
     }
 
@@ -117,28 +129,33 @@ impl HMIRUnitBuilder {
         kind: HMIRDefKind,
     ) -> HMIRDefID {
         let role = match &kind {
-            HMIRDefKind::Global(global) if global.initializer().is_some() => {
+            HMIRDefKind::Global(global) if global.initializer.is_some() => {
                 HMIRDeclarationRole::Definition
             }
             _ => HMIRDeclarationRole::Declaration,
         };
-        let declaration = HMIRDeclaration::new(
+        let declaration = HMIRDeclaration {
             point,
-            span.clone(),
+            span: span.clone(),
             role,
-            None,
-            VisibilityMode::Private,
-            Some(HIRSymbolNameScheme::Unmangled),
+            tag: None,
+            visibility: VisibilityMode::Private,
+            naming: Some(HIRSymbolNameScheme::Unmangled),
             kind,
-            false,
-        );
+            overwrite: false,
+        };
         if let Some(&id) = self.ordinary.get(&name) {
             self.extend_def(id, [declaration]);
             return id;
         }
         let id = self.alloc_def_id();
-        self.defs
-            .insert(id, HMIRDef::new(name.clone(), vec![declaration]));
+        self.defs.insert(
+            id,
+            HMIRDef {
+                name: name.clone(),
+                declarations: vec![declaration],
+            },
+        );
         self.ordinary.insert(name, id);
         id
     }

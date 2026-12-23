@@ -91,12 +91,12 @@ impl<Ty, Scalar> HMIRNominal<Ty, Scalar> {
 
 #[derive(Debug, Clone)]
 pub struct HMIRGenericType<Ty, Scalar, Traits, Context> {
-    debug_name: Option<String>,
-    decl_span: TokenRange,
+    pub debug_name: Option<String>,
+    pub decl_span: TokenRange,
 
-    kind: HMIRGenericTypeKind<Ty, Scalar, Context>,
-    qualifiers: HMIRTypeQualifiers,
-    traits: Traits,
+    pub kind: HMIRGenericTypeKind<Ty, Scalar, Context>,
+    pub qualifiers: HMIRTypeQualifiers,
+    pub traits: Traits,
 }
 
 #[derive(Debug, Clone)]
@@ -135,46 +135,6 @@ pub enum HMIRUndefined<T> {
 }
 
 impl<Ty, Scalar, Traits, Context> HMIRGenericType<Ty, Scalar, Traits, Context> {
-    pub fn new(
-        kind: HMIRGenericTypeKind<Ty, Scalar, Context>,
-        qualifiers: HMIRTypeQualifiers,
-        traits: Traits,
-        decl_span: TokenRange,
-        debug_name: Option<String>,
-    ) -> Self {
-        Self {
-            debug_name,
-            kind,
-            qualifiers,
-            traits,
-            decl_span,
-        }
-    }
-
-    pub fn debug_name(&self) -> Option<&str> {
-        self.debug_name.as_deref()
-    }
-
-    pub fn set_debug_name(&mut self, name: String) {
-        self.debug_name = Some(name);
-    }
-
-    pub fn kind(&self) -> &HMIRGenericTypeKind<Ty, Scalar, Context> {
-        &self.kind
-    }
-
-    pub fn qualifiers(&self) -> HMIRTypeQualifiers {
-        self.qualifiers
-    }
-
-    pub fn traits(&self) -> &Traits {
-        &self.traits
-    }
-
-    pub fn decl_span(&self) -> &TokenRange {
-        &self.decl_span
-    }
-
     pub fn pointer_inner(&self) -> Option<&Ty> {
         match &self.kind {
             HMIRGenericTypeKind::PointerTo { inner, .. } => Some(inner),

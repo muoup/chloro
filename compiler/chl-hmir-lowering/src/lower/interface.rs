@@ -22,24 +22,24 @@ pub(crate) fn collect(env: &mut HMIREnvironment, unit: &HMIRUnit) -> CHLResult<(
     let mut defs = unit.defs().collect::<Vec<_>>();
     defs.sort_by_key(|(id, _)| **id);
     for (id, def) in defs {
-        if !def.declarations().iter().any(|declaration| {
-            declaration.visibility() == VisibilityMode::Public
-                && declaration.naming() == Some(HIRSymbolNameScheme::Unmangled)
+        if !def.declarations.iter().any(|declaration| {
+            declaration.visibility == VisibilityMode::Public
+                && declaration.naming == Some(HIRSymbolNameScheme::Unmangled)
         }) {
             continue;
         }
         let declared = declaration::canonical(def);
-        let span = declared.span();
-        match declared.kind() {
-            HMIRDefKind::Function(function) if function.def().is_some() => {
+        let span = &declared.span;
+        match &declared.kind {
+            HMIRDefKind::Function(function) if function.def.is_some() => {
                 if declaration::linkage(def) == LinkageMode::Static {
                     continue;
                 }
-                if function.signature().stage() != HMIRFunctionStage::Runtime
+                if function.signature().stage != HMIRFunctionStage::Runtime
                     || declaration::needs_specialization(&*symbol::function(env, *id)?)
                 {
                     return Err(hmir_error(
-                        span,
+                        &span,
                         &typecheck::INVALID_CONTEXT,
                         (
                             "a compile-time or generic function".into(),
@@ -47,13 +47,13 @@ pub(crate) fn collect(env: &mut HMIREnvironment, unit: &HMIRUnit) -> CHLResult<(
                         ),
                     ));
                 }
-                let prototype = types::lower_prototype(env, *id, span)?;
+                let prototype = types::lower_prototype(env, *id, &span)?;
                 let function = env.module_mut().declare_function(prototype);
                 env.module_mut().c_interface.functions.push(function);
             }
             HMIRDefKind::Global(_) if declaration::linkage(def) == LinkageMode::Standard => {
                 let ty = symbol::value_type(env, *id)?;
-                let global = global::declare(env, *id, ty, span)?;
+                let global = global::declare(env, *id, ty, &span)?;
                 env.module_mut().c_interface.globals.push(global);
             }
             HMIRDefKind::ComptimeGlobal(global) if global.declares_type() => {
@@ -62,27 +62,27 @@ pub(crate) fn collect(env: &mut HMIREnvironment, unit: &HMIRUnit) -> CHLResult<(
                 let function = runtime_function(env, ty);
                 if comptime_only(env, ty) && !function {
                     return Err(hmir_error(
-                        span,
+                        &span,
                         &typecheck::INVALID_CONTEXT,
                         ("a compile-time type".into(), "a C interface".into()),
                     ));
                 }
                 let ty = if function {
-                    types::lower_representation(env, ty, span)?
+                    types::lower_representation(env, ty, &span)?
                 } else {
-                    types::lower_type(env, ty, span)?
+                    types::lower_type(env, ty, &span)?
                 };
                 env.module_mut().c_interface.types.push(MIRCType {
                     name: declaration::type_name(def),
                     ty,
-                    alias: declared.tag().is_none() || declared.tag() == Some(HIRTagKind::Enum),
+                    alias: declared.tag.is_none() || declared.tag == Some(HIRTagKind::Enum),
                 });
             }
             HMIRDefKind::ComptimeGlobal(_) => {
                 let constant = symbol::value(env, *id)?;
                 let Some(constant) = value::as_int(&constant) else {
                     return Err(hmir_error(
-                        span,
+                        &span,
                         &typecheck::INVALID_CONTEXT,
                         (
                             "a non-integer compile-time value".into(),
@@ -91,7 +91,7 @@ pub(crate) fn collect(env: &mut HMIREnvironment, unit: &HMIRUnit) -> CHLResult<(
                     ));
                 };
                 let mut name = declaration::type_name(def);
-                if let Some(scope) = def.name().namespace.clone().strip_prefix(unit.namespace())
+                if let Some(scope) = def.name.namespace.clone().strip_prefix(unit.namespace())
                     && !scope.is_root()
                 {
                     let mut parts = scope

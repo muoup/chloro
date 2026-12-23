@@ -10,14 +10,14 @@ pub fn normalize(value: i128, ty: HMIRIntType) -> i128 {
 }
 
 pub fn bits(ty: HMIRIntType) -> u32 {
-    match ty.width() {
+    match ty.width {
         HMIRIntWidth::I1 => 1,
         width => width.bytes() as u32 * 8,
     }
 }
 
 pub fn signed(ty: HMIRIntType) -> bool {
-    ty.signed() && ty.width() != HMIRIntWidth::I1
+    ty.signed && ty.width != HMIRIntWidth::I1
 }
 
 // The low 'bits' of a value, extended as signed or unsigned

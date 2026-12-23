@@ -78,10 +78,10 @@ impl<'a> Form<'a> {
         let argument = self.argument;
         let eta = self.eta;
         while let Some(scope) = self.scope
-            && let HMIRExprKind::Local(local) = self.body.expr(self.expr).kind()
+            && let HMIRExprKind::Local(local) = &self.body.expr(self.expr).kind
             && let Some(index) = scope
                 .function
-                .params()
+                .params
                 .iter()
                 .position(|param| param == local)
         {
@@ -127,11 +127,11 @@ pub(crate) fn bind_alias<'a>(
             } else if curried.get(index).is_some_and(Option::is_some) {
                 None
             } else {
-                function.prototype().params()[index]
-                    .default()
+                function.prototype.params[index]
+                    .default
                     .map(|expr| Form {
                         source: Some(def.brand()),
-                        ..Form::new(function.prototype().defaults(), expr)
+                        ..Form::new(&function.prototype.defaults, expr)
                     })
             }
         })
@@ -174,7 +174,7 @@ fn validate_factory(
     let source = unit
         .resolve_def(def)
         .expect("alias owner contains its definition");
-    let HMIRDefKind::Function(_) = declaration::canonical(source).kind() else {
+    let HMIRDefKind::Function(_) = declaration::canonical(source).kind else {
         return Err(invalid(span, "a call without a named type factory"));
     };
     let function = symbol::function(context.env_mut(), def)?;
@@ -191,7 +191,7 @@ fn validate_factory(
         return Err(hmir_error(
             span,
             &mir::DEPENDENCY_CYCLE,
-            source.name().to_string(),
+            source.name.to_string(),
         ));
     }
     let result = context.relocated(def.brand(), |context| {
@@ -210,27 +210,27 @@ fn validate_expr(
     expr: HMIRExprID,
     type_position: bool,
 ) -> CHLResult<()> {
-    let body = function.body();
+    let body = &function.body;
     let expression = body.expr(expr);
-    match expression.kind() {
+    match &expression.kind {
         HMIRExprKind::Local(local)
-            if !type_position || body.is_type_kind(body.local(*local).ty()) =>
+            if !type_position || body.is_type_kind(body.local(*local).ty) =>
         {
             Ok(())
         }
         HMIRExprKind::Literal(_) if !type_position => Ok(()),
         HMIRExprKind::Def(_) | HMIRExprKind::Name { .. } if type_position => {
-            flow::top(eval_type(context, body, expr).and_then(|ty| ty.description())).map(drop)
+            flow::top(eval_type(context, &body, expr).and_then(|ty| ty.description())).map(drop)
         }
         HMIRExprKind::Def(_) | HMIRExprKind::Name { .. } => Ok(()),
         HMIRExprKind::BindType { ty, .. } => {
             validate_expr(validation, context, function, *ty, true)
         }
         HMIRExprKind::Type(ty)
-            if !matches!(ty.kind(), HMIRExprTypeKind::Dependent)
-                && ty.traits().copy_from.is_empty() =>
+            if !matches!(&ty.kind, HMIRExprTypeKind::Dependent)
+                && ty.traits.copy_from.is_empty() =>
         {
-            ty.kind().map::<_, _, _, DeclaredContextuality, _>(
+            ty.kind.map::<_, _, _, DeclaredContextuality, _>(
                 &mut (validation, context),
                 |(validation, context), expr| {
                     validate_expr(validation, context, function, *expr, true)
@@ -247,20 +247,20 @@ fn validate_expr(
             named,
         } => {
             let callee = body.expr(*callee);
-            let def = match callee.kind() {
+            let def = match &callee.kind {
                 HMIRExprKind::Def(def) => Some(*def),
                 HMIRExprKind::Name { name, tag } => {
-                    name::resolve(context, callee.span(), name, *tag)?
+                    name::resolve(context, &callee.span, &name, *tag)?
                 }
                 _ => None,
             };
             let Some(def) = def else {
                 return Err(invalid(
-                    callee.span(),
+                    &callee.span,
                     "a call without a named type factory",
                 ));
             };
-            let transparent = validate_factory(validation, context, def, callee.span())?;
+            let transparent = validate_factory(validation, context, def, &callee.span)?;
             if transparent {
                 for arg in args.iter().chain(named.iter().map(|(_, arg)| arg)) {
                     validate_expr(validation, context, function, *arg, false)?;
@@ -268,7 +268,7 @@ fn validate_expr(
             }
             Ok(())
         }
-        _ => Err(invalid(expression.span(), "this expression")),
+        _ => Err(invalid(&expression.span, "this expression")),
     }
 }
 

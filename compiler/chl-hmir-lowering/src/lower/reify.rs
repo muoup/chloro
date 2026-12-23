@@ -29,7 +29,7 @@ pub(crate) fn lower(
         unreachable!("reify type is a function type");
     };
     let signature = signature.clone();
-    let return_type = *signature.return_type();
+    let return_type = signature.return_type;
     let quote = match &body {
         ReifyBody::Closure(quote) => Some(quote.get()),
         ReifyBody::Code(code) => match code.value() {
@@ -42,9 +42,9 @@ pub(crate) fn lower(
             env.symbols_mut()
                 .owner(quote.source())?
                 .body(quote.root().body())
-                .map(|body| body.expr(quote.root()).span().clone())
+                .map(|body| body.expr(quote.root()).span.clone())
         })
-        .unwrap_or_else(|| env.resolve_type_id(ty).decl_span().clone());
+        .unwrap_or_else(|| env.resolve_type_id(ty).decl_span.clone());
 
     let prototype = env.module().function(function).prototype().clone();
     let runtime = FnContext::Runtime(Box::new(RuntimeContext::new(
@@ -55,9 +55,9 @@ pub(crate) fn lower(
 
     emit::open_scope(&mut context);
     let completion = (|| -> EvalResult<flow::Evaluation<HMIRValue>> {
-        let mut args = Vec::with_capacity(signature.params().len());
-        for param in signature.params() {
-            let param_ty = *param.ty();
+        let mut args = Vec::with_capacity(signature.params.len());
+        for param in signature.params {
+            let param_ty = param.ty;
             let storage = runtime::storage::parameter(&mut context, param_ty, None, &span)?;
             let value = coerce::collapse(&mut context, storage, &span)?;
             args.push(match &body {

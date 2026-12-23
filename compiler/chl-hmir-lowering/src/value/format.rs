@@ -107,8 +107,8 @@ fn immediate(
                     .iter()
                     .zip(declarations)
                     .map(|(item, field)| {
-                        let item = immediate(env, *field.ty(), item, expanded, type_name);
-                        match field.name() {
+                        let item = immediate(env, field.ty, item, expanded, type_name);
+                        match &field.name {
                             Some(name) => format!(".{name} = {item}"),
                             None => item,
                         }
@@ -124,17 +124,18 @@ fn immediate(
             };
             let payload = match payload.as_ref() {
                 HMIRImmValue::Unit => String::new(),
-                payload => immediate(env, *field.ty(), payload, expanded, type_name),
+                payload => immediate(env, field.ty, payload, expanded, type_name),
             };
             let name = field
-                .name()
+                .name
+                .as_ref()
                 .map_or_else(|| variant.to_string(), ToString::to_string);
             format!("{name}({payload})")
         }
         HMIRImmValue::Quote(code) => quote(code),
         HMIRImmValue::Constructor { ty, variant } => {
             let name = variant_field(env, *ty, *variant)
-                .and_then(|field| field.name())
+                .and_then(|field| field.name.as_ref())
                 .map_or_else(|| variant.to_string(), ToString::to_string);
             format!("{}::{name}", type_name(*ty))
         }
@@ -177,7 +178,7 @@ fn quote<V>(code: &QuoteRef<V>) -> String {
 }
 
 fn def_name(env: &HMIREnvironment, def: HMIRDefID, expanded: bool) -> String {
-    let name = env.symbols().resolve_definition(def).name();
+    let name = &env.symbols().resolve_definition(def).name;
     if expanded {
         name.to_string()
     } else {

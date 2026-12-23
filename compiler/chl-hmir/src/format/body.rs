@@ -38,8 +38,8 @@ impl<'a> BodyPrinter<'a> {
 
     pub(super) fn local(&self, id: HMIRLocalID) -> String {
         let local = self.body.local(id);
-        let sigil = if local.comptime() { "$" } else { "%" };
-        match local.name() {
+        let sigil = if local.comptime { "$" } else { "%" };
+        match &local.name {
             Some(name) => format!("{sigil}{name}"),
             None => format!("{sigil}{}", id.index()),
         }
@@ -49,12 +49,12 @@ impl<'a> BodyPrinter<'a> {
         format!(
             "{}: {}",
             self.local(id),
-            self.inline(self.body.local(id).ty())
+            self.inline(self.body.local(id).ty)
         )
     }
 
     pub(super) fn param_decl(&self, id: HMIRLocalID) -> String {
-        match self.body.local(id).comptime() {
+        match self.body.local(id).comptime {
             true => format!("comptime {}", self.local_decl(id)),
             false => self.local_decl(id),
         }

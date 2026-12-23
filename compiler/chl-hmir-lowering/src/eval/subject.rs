@@ -32,8 +32,8 @@ pub(crate) fn subject(
     body: &HMIRBodyContext,
     operand: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRTypeID>> {
-    let span = body.expr(operand).span();
-    typed(context, span, false, |child| eval(child, body, operand))
+    let span = &body.expr(operand).span;
+    typed(context, &span, false, |child| eval(child, body, operand))
 }
 
 // The type of what 'evaluate' yields in a detached context that emits nothing; its referent unless taken 'as_is'

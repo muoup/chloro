@@ -35,12 +35,12 @@ pub(super) fn collect(
         .iter()
         .filter(|(local, _)| !walk.bound.contains(local))
     {
-        let span = body.expr(*use_site).span();
+        let span = &body.expr(*use_site).span;
         let value = match (context.get_local(local).cloned(), context.context()) {
             (Some(value), FnContext::Runtime(_)) => Ok(value),
             (Some(value), FnContext::Comptime(_)) => {
-                let value = coerce::promotion::std_rvalue(context, value, span)?;
-                Ok(comptime::converge(context, value, span)?)
+                let value = coerce::promotion::std_rvalue(context, value, &span)?;
+                Ok(comptime::converge(context, value, &span)?)
             }
             (None, FnContext::Comptime(comptime)) => Ok(comptime
                 .runtime_captures
@@ -49,8 +49,8 @@ pub(super) fn collect(
                 .expect("Could not find local")),
             (None, FnContext::Runtime(_)) => {
                 Err(
-                    binding::unavailable(context, *local, span, "this captured binding".into())
-                        .with_note("binding declared here", Some(body.local(*local).span())),
+                    binding::unavailable(context, *local, &span, "this captured binding".into())
+                        .with_note("binding declared here", Some(&body.local(*local).span)),
                 )
             }
         }?;
@@ -81,7 +81,7 @@ struct Locals<'a> {
 impl Locals<'_> {
     fn bind(&mut self, local: HMIRLocalID) {
         self.bound.insert(local);
-        self.visit(self.body.local(local).ty());
+        self.visit(self.body.local(local).ty);
     }
 
     fn pattern(&mut self, pattern: &HMIRPattern) {
@@ -105,7 +105,7 @@ impl Locals<'_> {
             return;
         }
         let mut children = Vec::new();
-        match self.body.expr(expr).kind() {
+        match &self.body.expr(expr).kind {
             HMIRExprKind::Local(local) => {
                 self.references.entry(*local).or_insert(expr);
             }
@@ -181,7 +181,7 @@ impl Locals<'_> {
                 children.push(*scrutinee);
                 self.bind(*subject);
                 for (pattern, arm) in arms {
-                    self.pattern(pattern);
+                    self.pattern(&pattern);
                     children.push(*arm);
                 }
             }
@@ -265,7 +265,7 @@ impl Locals<'_> {
                     }
                     HMIRAggregateOp::Is { value, pattern } => {
                         children.push(*value);
-                        self.pattern(pattern);
+                        self.pattern(&pattern);
                     }
                     HMIRAggregateOp::Unpack { value, bindings } => {
                         children.push(*value);

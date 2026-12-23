@@ -109,14 +109,14 @@ pub(crate) fn blocking(
     let mut blocked = deduction.open().chain(deferred.iter().copied()).peekable();
     blocked.peek()?;
     let function = deduction.function;
-    let form = *function.signature().params()[index].ty();
-    let references = staged::references(function.body(), form);
-    let prototype = function.prototype();
-    let default = default.map(|expr| staged::references(prototype.defaults(), expr));
+    let form = function.signature().params[index].ty;
+    let references = staged::references(&function.body, form);
+    let prototype = &function.prototype;
+    let default = default.map(|expr| staged::references(&prototype.defaults, expr));
     blocked.find(|&hole| {
-        references.contains(&function.params()[hole])
-            || prototype.params()[hole]
-                .default_local()
+        references.contains(&function.params[hole])
+            || prototype.params[hole]
+                .default_local
                 .is_some_and(|local| default.as_ref().is_some_and(|refs| refs.contains(&local)))
     })
 }
@@ -151,7 +151,7 @@ pub(crate) fn bind(
         let (pending, source) = match pending {
             Pending::Value => (None, body),
             Pending::Argument(pending) => (Some(pending), body),
-            Pending::Default(pending) => (Some(pending), deduction.function.prototype().defaults()),
+            Pending::Default(pending) => (Some(pending), &deduction.function.prototype.defaults),
         };
         let value = match pending {
             None => evidence.clone(),
@@ -186,10 +186,10 @@ fn record(
             return Ok(());
         }
         Some(_) => actual,
-        None if function.prototype().params()[index].inferred() => actual,
+        None if function.prototype.params[index].inferred => actual,
         None if !frame.parameter_ready(index) => {
             if blocking(deduction, &[], index, None).is_some() {
-                let form = Form::new(function.body(), *function.signature().params()[index].ty());
+                let form = Form::new(&function.body, function.signature().params[index].ty);
                 matching::unify(deduction, context, frame, form, actual.ty(), span)?;
             }
             let slot = deduction.slots.get_mut(&index).unwrap();
@@ -256,11 +256,12 @@ fn compare(
 }
 
 fn parameter(function: &HMIRFunction, index: usize) -> String {
-    let local = function.params()[index];
+    let local = function.params[index];
     function
-        .body()
+        .body
         .local(local)
-        .name()
+        .name
+        .as_ref()
         .map_or_else(|| index.to_string(), ToString::to_string)
 }
 
@@ -295,11 +296,11 @@ pub(crate) fn undeduced(
             .map(move |candidate| (index, candidate.value.ty(), &candidate.span, true))
     });
     for (argument, actual, source, recovered) in inputs.chain(recovered) {
-        let form = *function.signature().params()[argument].ty();
-        if staged::references(function.body(), form).contains(&function.params()[index]) {
-            let pattern = function.body().expr(form).span();
+        let form = function.signature().params[argument].ty;
+        if staged::references(&function.body, form).contains(&function.params[index]) {
+            let pattern = &function.body.expr(form).span;
             let fallback = || format!("the type of argument '{}'", parameter(function, argument));
-            let pattern = pattern_text(pattern).unwrap_or_else(fallback);
+            let pattern = pattern_text(&pattern).unwrap_or_else(fallback);
             let actual = types::name(context.env(), actual);
             let mut note = format!("could not deduce type '{pattern}' from type '{actual}'");
             if recovered {
@@ -331,7 +332,7 @@ fn instance(
         {
             return Some(args.to_vec());
         }
-        let HMIRTypeKind::Nominal(nominal) = *env.resolve_type_id(ty).kind() else {
+        let HMIRTypeKind::Nominal(nominal) = &env.resolve_type_id(ty).kind else {
             return None;
         };
         if nominal.is_strong() {
@@ -345,7 +346,7 @@ pub(crate) fn generates_type(function: &HMIRFunction) -> bool {
     let signature = function.signature();
     function.returns_type()
         && (function.transparent_body().is_some()
-            || (0..signature.params().len()).all(|index| signature.is_comptime_param(index)))
+            || (0..signature.params.len()).all(|index| signature.is_comptime_param(index)))
 }
 
 pub(crate) fn generated(
@@ -404,7 +405,7 @@ pub(crate) fn generated(
                     &mut deduction,
                     context,
                     &mut frame,
-                    Form::new(function.body(), root),
+                    Form::new(&function.body, root),
                     expected,
                     &span,
                 )?;

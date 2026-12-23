@@ -53,11 +53,11 @@ pub(crate) fn accepts_callback(
     supplied: &HMIRFnSignature<HMIRTypeID>,
     expected: &HMIRFnSignature<HMIRTypeID>,
 ) -> bool {
-    if supplied.stage() != HMIRFunctionStage::Comptime
-        || expected.stage() != HMIRFunctionStage::Comptime
-        || supplied.is_variadic() != expected.is_variadic()
-        || supplied.contract().is_safe() != expected.contract().is_safe()
-        || supplied.params().len() != expected.params().len()
+    if supplied.stage != HMIRFunctionStage::Comptime
+        || expected.stage != HMIRFunctionStage::Comptime
+        || supplied.variadic != expected.variadic
+        || supplied.contract.safe != expected.contract.safe
+        || supplied.params.len() != expected.params.len()
     {
         return false;
     }
@@ -79,18 +79,18 @@ pub(crate) fn accepts_callback(
         .into_iter()
         .all(|binding| {
             let mut inferred = Contextuality::Independent;
-            for (param, arg) in supplied.params().iter().zip(expected.params()) {
-                let input = mode(*arg.ty(), binding);
-                if param.comptime() != arg.comptime()
-                    || !compatible(*arg.ty(), *param.ty(), input, mode(*param.ty(), input))
+            for (param, arg) in supplied.params.iter().zip(&expected.params) {
+                let input = mode(arg.ty, binding);
+                if param.comptime != arg.comptime
+                    || !compatible(arg.ty, param.ty, input, mode(param.ty, input))
                 {
                     return false;
                 }
-                if polymorphic(env, *param.ty()) {
+                if polymorphic(env, param.ty) {
                     inferred = inferred.max(input);
                 }
             }
-            let (from, to) = (*supplied.return_type(), *expected.return_type());
+            let (from, to) = (supplied.return_type, expected.return_type);
             compatible(from, to, mode(from, inferred), mode(to, binding))
         })
 }

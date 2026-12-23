@@ -7,7 +7,7 @@ use chl_mir::{
 use chl_tokens::TokenRange;
 
 use crate::{
-    framework::{environment::AnalysisEnvironment, pipeline::AnalysisPass, state::StateTable},
+    framework::{environment::AnalysisEnvironment, state::StateTable},
     log::{complete_analysis_error, log_analysis_error},
 };
 
@@ -151,8 +151,8 @@ fn require_droppable(
     Ok(())
 }
 
-impl AnalysisPass for Liveness {
-    fn function_entry(&mut self, env: &AnalysisEnvironment) -> CHLResult<()> {
+impl Liveness {
+    pub(crate) fn function_entry(&mut self, env: &AnalysisEnvironment) {
         let body = env.body();
         self.register_count = body.registers().count();
         self.reinitializations = vec![None; body.blocks().count()];
@@ -161,16 +161,14 @@ impl AnalysisPass for Liveness {
             self.register_count + body.places().count(),
             body.blocks().count(),
         );
-        Ok(())
     }
 
-    fn block_entry(&mut self, _: &AnalysisEnvironment, block: MIRBasicBlockID) -> CHLResult<()> {
+    pub(crate) fn block_entry(&mut self, block: MIRBasicBlockID) {
         self.block = block;
         self.reinitializations[block.index()] = None;
-        Ok(())
     }
 
-    fn finish(&mut self, env: &AnalysisEnvironment) -> CHLResult<()> {
+    pub(crate) fn finish(&mut self, env: &AnalysisEnvironment) -> CHLResult<()> {
         let Some((place, span)) = self.reinitializations.iter().flatten().next() else {
             return Ok(());
         };
@@ -185,7 +183,7 @@ impl AnalysisPass for Liveness {
         log_analysis_error(span, (&analysis::ALREADY_INITIALIZED, args))
     }
 
-    fn analyze_instruction(
+    pub(crate) fn analyze_instruction(
         &mut self,
         env: &AnalysisEnvironment,
         instruction: &MIRInstruction,
@@ -253,7 +251,7 @@ impl AnalysisPass for Liveness {
         Ok(())
     }
 
-    fn merge(
+    pub(crate) fn merge(
         &mut self,
         env: &AnalysisEnvironment,
         other: MIRBasicBlockID,
@@ -272,8 +270,7 @@ impl AnalysisPass for Liveness {
             .map_err(|err| complete_analysis_error(range, err))
     }
 
-    fn reload_block(&mut self, _: &AnalysisEnvironment, block: MIRBasicBlockID) -> CHLResult<()> {
+    pub(crate) fn reload_block(&mut self, block: MIRBasicBlockID) {
         self.table.reload_block(block);
-        Ok(())
     }
 }

@@ -10,7 +10,7 @@ const NONE: &str = "()";
 impl Emitter<'_> {
     pub(super) fn flow(&mut self, id: HMIRExprID, valued: bool) -> String {
         let printer = self.printer;
-        match printer.body().expr(id).kind() {
+        match &printer.body().expr(id).kind {
             HMIRExprKind::Block {
                 statements,
                 scoped,

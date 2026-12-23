@@ -75,7 +75,7 @@ pub(crate) fn complete(env: &mut HMIREnvironment, def: HMIRDefID, ty: HMIRTypeID
         .and_then(|entry| entry.recorded_alignment);
     result?;
     if cfg!(debug_assertions) && let Some(recorded) = recorded {
-        let span = env.resolve_type_id(ty).decl_span().clone();
+        let span = env.resolve_type_id(ty).decl_span.clone();
         types::verify_symbolic_layout(env, ty, recorded, &span)?;
     }
     Ok(())
@@ -167,28 +167,28 @@ fn cycle(env: &HMIREnvironment, def: HMIRDefID) -> CHLError {
         .map(|id| name(env, *id))
         .collect::<Vec<_>>()
         .join(" -> ");
-    let span = env.symbols().resolve_definition(def).declarations()[0].span();
-    hmir_error(span, &mir::DEPENDENCY_CYCLE, path)
+    let span = &env.symbols().resolve_definition(def).declarations[0].span;
+    hmir_error(&span, &mir::DEPENDENCY_CYCLE, path)
 }
 
 fn evaluate(context: &mut LocalLoweringContext, id: HMIRDefID) -> CHLResult<HMIRValue> {
     let unit = context.unit(id.brand());
     let def = unit.resolve_def(id).unwrap();
     let declaration = declaration::canonical(def);
-    let span = declaration.span();
-    match declaration.kind() {
+    let span = &declaration.span;
+    match &declaration.kind {
         HMIRDefKind::ComptimeGlobal(global)
-            if let Some(tag) = declaration.tag()
-                && let Some(declared) = types::aggregate(global.body(), global.initializer()) =>
+            if let Some(tag) = declaration.tag
+                && let Some(declared) = types::aggregate(&global.body, global.initializer) =>
         {
             tagged(context, id, declaration, tag, declared.ty)
         }
         HMIRDefKind::Function(_) => {
             let function = function(context.env_mut(), id)?;
-            function_value(context, id, &function, span)
+            function_value(context, id, &function, &span)
         }
         HMIRDefKind::Global(_) => global_value(context, id, def, declaration),
-        HMIRDefKind::ComptimeGlobal(global) => comptime_value(context, id, global, span),
+        HMIRDefKind::ComptimeGlobal(global) => comptime_value(context, id, &global, &span),
     }
 }
 
@@ -196,12 +196,12 @@ fn evaluate(context: &mut LocalLoweringContext, id: HMIRDefID) -> CHLResult<HMIR
 fn body(context: &mut LocalLoweringContext, id: HMIRDefID, ty: HMIRTypeID) -> CHLResult<()> {
     let unit = context.unit(id.brand());
     let def = unit.resolve_def(id).unwrap();
-    let HMIRDefKind::ComptimeGlobal(global) = declaration::canonical(def).kind() else {
+    let HMIRDefKind::ComptimeGlobal(global) = &declaration::canonical(def).kind else {
         unreachable!("an aggregate is declared by a type")
     };
-    let declared = types::aggregate(global.body(), global.initializer())
+    let declared = types::aggregate(&global.body, global.initializer)
         .expect("a pending type declares an aggregate");
-    types::define_aggregate(context, global.body(), declared, Some(ty))?;
+    types::define_aggregate(context, &global.body, declared, Some(ty))?;
     Ok(())
 }
 
@@ -213,20 +213,20 @@ fn tagged(
     tag: HIRTagKind,
     declared: &HMIRExprType,
 ) -> CHLResult<HMIRValue> {
-    let placeholder = HMIRType::new(
-        HMIRTypeKind::Undefined(HMIRUndefined::Forward(Some(tag))),
-        HMIRTypeQualifiers::default(),
-        HMIRTypeTraits::default(),
-        declaration.span().clone(),
-        declared.debug_name().map(str::to_owned),
-    );
+    let placeholder = HMIRType {
+        kind: HMIRTypeKind::Undefined(HMIRUndefined::Forward(Some(tag))),
+        qualifiers: HMIRTypeQualifiers::default(),
+        traits: HMIRTypeTraits::default(),
+        decl_span: declaration.span.clone(),
+        debug_name: declared.debug_name.clone(),
+    };
     let name = declaration::type_name(context.unit(id.brand()).resolve_def(id).unwrap());
     let ty = types::reserve_nominal(context.env_mut(), placeholder, None);
     types::name_type(context.env_mut(), ty, name);
-    if declaration.role() == HMIRDeclarationRole::Definition {
+    if declaration.role == HMIRDeclarationRole::Definition {
         context.env_mut().resolver_mut().pending.insert(ty, id);
     }
-    Ok(type_value(context, ty, declaration.span()))
+    Ok(type_value(context, ty, &declaration.span))
 }
 
 fn function_value(
@@ -247,60 +247,60 @@ fn global_value(
     def: &HMIRDef,
     declaration: &HMIRDeclaration,
 ) -> CHLResult<HMIRValue> {
-    let span = declaration.span();
-    let HMIRDefKind::Global(canonical) = declaration.kind() else {
+    let span = &declaration.span;
+    let HMIRDefKind::Global(canonical) = &declaration.kind else {
         unreachable!("a global is declared as one")
     };
-    let replacement = if declaration.overwrites() {
+    let replacement = if declaration.overwrite {
         Some(global_type(context, id, canonical, span)?)
     } else {
         None
     };
     let mut merged = replacement;
     let mut original = None;
-    for other in def.declarations() {
+    for other in &def.declarations {
         if replacement.is_some() && std::ptr::eq(other, declaration) {
             continue;
         }
-        let HMIRDefKind::Global(global) = other.kind() else {
+        let HMIRDefKind::Global(global) = &other.kind else {
             continue;
         };
-        let ty = global_type(context, id, global, other.span())?;
+        let ty = global_type(context, id, &global, &other.span)?;
         if let Some(replacement) = replacement {
             let env = context.env();
-            let matches = if other.point() < declaration.point() {
+            let matches = if other.point < declaration.point {
                 declaration::integer_types_alike(env, replacement, ty, true)
                     && types::alike(env, *original.get_or_insert(ty), ty, true)
             } else {
                 types::alike(env, replacement, ty, true)
             };
             if !matches {
-                return Err(declaration::incompatible(def, other));
+                return Err(declaration::incompatible(def, &other));
             }
             continue;
         }
         merged = Some(match merged {
             None => ty,
             Some(previous) => composite(context.env(), previous, ty)
-                .ok_or_else(|| declaration::incompatible(def, other))?,
+                .ok_or_else(|| declaration::incompatible(def, &other))?,
         });
     }
     let mut ty = merged.expect("a global has a type");
-    types::require_nonreference(context.env(), ty, "a global variable declaration", span)?;
+    types::require_nonreference(context.env(), ty, "a global variable declaration", &span)?;
     let linkage = declaration::linkage(def);
     let unbounded = matches!(
         context.env().resolve_kind(ty),
         HMIRTypeKind::Undefined(HMIRUndefined::Array { .. })
     );
-    if unbounded && linkage != LinkageMode::Extern && canonical.initializer().is_none() {
-        ty = types::array(context.env_mut(), ty, 1, span);
+    if unbounded && linkage != LinkageMode::Extern && canonical.initializer.is_none() {
+        ty = types::array(context.env_mut(), ty, 1, &span);
     }
-    let tentative = declaration.role() == HMIRDeclarationRole::Tentative && unbounded;
+    let tentative = declaration.role == HMIRDeclarationRole::Tentative && unbounded;
     if !demand::complete(context.env_mut(), ty)? && !tentative && linkage != LinkageMode::Extern {
         let subject = format!("global of type '{}'", types::name(context.env(), ty));
-        return Err(hmir_error(span, &typecheck::INCOMPLETE_TYPE, subject));
+        return Err(hmir_error(&span, &typecheck::INCOMPLETE_TYPE, subject));
     }
-    Ok(address(context, id, ty, span))
+    Ok(address(context, id, ty, &span))
 }
 
 // The type one declaration gives a global, completed from its initializer where the declared type is not
@@ -310,15 +310,15 @@ fn global_type(
     global: &HMIRGlobal,
     span: &TokenRange,
 ) -> CHLResult<HMIRTypeID> {
-    let declared = flow::boundary(eval_type(context, global.body(), global.ty()))?;
+    let declared = flow::boundary(eval_type(context, &global.body, global.ty))?;
     let known = declared.known().copied();
     if let Some(known) = known
         && (demand::complete(context.env_mut(), known)?
-            || global.initializer().is_none() && declared.standing().is_some())
+            || global.initializer.is_none() && declared.standing().is_some())
     {
         return Ok(known);
     }
-    let Some(initializer) = global.initializer() else {
+    let Some(initializer) = global.initializer else {
         return Err(match declared {
             flow::Evaluation::Incomplete(incomplete) => incomplete.error(),
             flow::Evaluation::Ready(_) => unreachable!("a ready type without an initializer stands"),
@@ -334,18 +334,18 @@ fn global_type(
             .insert(id, SymbolState::Evaluating(Some(provisional)));
     }
     let inferred = match known {
-        Some(_) => eval::eval_comptime(context, global.body(), initializer, known)?.ty(),
+        Some(_) => eval::eval_comptime(context, &global.body, initializer, known)?.ty(),
         None => {
             let ty = flow::top(
                 flow::boundary(crate::eval::deduce::typed(context, span, false, |child| {
-                    eval::eval(child, global.body(), initializer)
+                    eval::eval(child, &global.body, initializer)
                 }))?
                 .description(),
             )?;
             types::qualify::value(context, ty, span)
         }
     };
-    flow::boundary(declared.complete(context, global.body(), Some(inferred)))
+    flow::boundary(declared.complete(context, &global.body, Some(inferred)))
 }
 
 fn address(
@@ -369,7 +369,7 @@ fn comptime_value(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let declared = flow::top(
-        flow::boundary(eval::eval_annotation(context, global.body(), global.ty()))?.description(),
+        flow::boundary(eval::eval_annotation(context, &global.body, global.ty))?.description(),
     )?;
     if !matches!(context.env().resolve_kind(declared), HMIRTypeKind::Type(_)) {
         types::require_nonreference(
@@ -379,7 +379,7 @@ fn comptime_value(
             span,
         )?;
         let value =
-            eval::eval_comptime(context, global.body(), global.initializer(), Some(declared))?;
+            eval::eval_comptime(context, &global.body, global.initializer, Some(declared))?;
         types::require_nonreference(
             context.env(),
             value.ty(),
@@ -396,7 +396,7 @@ fn comptime_value(
         return Ok(value.with_origin(origin));
     }
     let source = context.env().symbols().resolve_definition(id);
-    let name = source.name().name.to_string();
+    let name = source.name.name.to_string();
     let symbol_name = declaration::type_name(source);
     let publish = |env: &mut HMIREnvironment, value| {
         env.resolver_mut()
@@ -404,20 +404,20 @@ fn comptime_value(
             .states
             .insert(id, SymbolState::Evaluating(Some(value)));
     };
-    let body = global.body();
+    let body = &global.body;
     let value =
         types::alias::define(
             context,
             name,
             span,
             publish,
-            |context, reserved| match types::aggregate(body, global.initializer()) {
+            |context, reserved| match types::aggregate(&body, global.initializer) {
                 Some(declared) => {
                     types::name_type(context.env_mut(), reserved, symbol_name);
-                    types::define_aggregate(context, body, declared, Some(reserved))
+                    types::define_aggregate(context, &body, declared, Some(reserved))
                 }
                 None => flow::top(
-                    flow::boundary(eval_type(context, body, global.initializer()))?.description(),
+                    flow::boundary(eval_type(context, &body, global.initializer))?.description(),
                 ),
             },
         )?;
@@ -464,7 +464,7 @@ pub(crate) fn eval_enum_member(
         return Err(hmir_error(span, &typecheck::TYPE_REQUIREMENT, subject).into());
     };
     let typed = int(context.env(), number, target);
-    if number < 0 && !types::int_type(context.env(), value.ty()).signed() {
+    if number < 0 && !types::int_type(context.env(), value.ty()).signed {
         return Err(
             hmir_error(span, &typecheck::ENUM_MEMBER_RANGE, (number as u128).to_string()).into(),
         );
@@ -480,21 +480,21 @@ pub(crate) fn initialize(context: &mut LocalLoweringContext, id: HMIRDefID) -> C
     let unit = context.unit(id.brand());
     let def = unit.resolve_def(id).unwrap();
     let declaration = declaration::canonical(def);
-    let HMIRDefKind::Global(global) = declaration.kind() else {
+    let HMIRDefKind::Global(global) = &declaration.kind else {
         unreachable!("only storage globals have initial values");
     };
-    let span = declaration.span();
+    let span = &declaration.span;
     let mut child = context
         .child(None, FnContext::Comptime(ComptimeContext::new()), None)
         .sourced(id.brand());
     let ty = value_type(child.env_mut(), id)?;
-    match global.initializer() {
-        Some(expr) => eval::eval_comptime(&mut child, global.body(), expr, Some(ty)),
-        None if global.linkage() == LinkageMode::Extern => {
-            let subject = format!("initial value of '{}'", def.name());
-            Err(hmir_error(span, &mir::COMPTIME_UNAVAILABLE, subject))
+    match global.initializer {
+        Some(expr) => eval::eval_comptime(&mut child, &global.body, expr, Some(ty)),
+        None if global.linkage == LinkageMode::Extern => {
+            let subject = format!("initial value of '{}'", def.name);
+            Err(hmir_error(&span, &mir::COMPTIME_UNAVAILABLE, subject))
         }
-        None => zero(&mut child, ty, span).map(|value| HMIRValue::new(ty, value)),
+        None => zero(&mut child, ty, &span).map(|value| HMIRValue::new(ty, value)),
     }
 }
 

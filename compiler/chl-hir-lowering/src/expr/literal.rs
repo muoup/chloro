@@ -41,7 +41,7 @@ pub(crate) fn lower_int_literal(
         return log_hir_error(span, &typecheck::INTEGER_LITERAL_RANGE, ());
     };
 
-    Ok(context.int_literal(HMIRIntType::new(width, signed), magnitude as i128, span))
+    Ok(context.int_literal(HMIRIntType { width, signed }, magnitude as i128, span))
 }
 
 pub(crate) fn lower_float_literal(
@@ -57,7 +57,7 @@ pub(crate) fn lower_float_literal(
             return log_hir_error(span, &typecheck::UNSUPPORTED_LITERAL, "long double".into());
         }
     };
-    let ty = HMIRFloatType::new(width);
+    let ty = HMIRFloatType { width };
 
     Ok(context.push(
         HMIRExprKind::Literal(HMIRLiteral::Float { value, ty }),

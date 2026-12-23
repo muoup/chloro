@@ -197,16 +197,16 @@ pub(crate) fn described_type(
             {
                 types::realize_type(
                     context.env_mut(),
-                    HMIRType::new(
-                        HMIRTypeKind::Nominal(HMIRNominal::Qualified(ty)),
-                        HMIRTypeQualifiers::default(),
-                        HMIRTypeTraits {
+                    HMIRType {
+                        kind: HMIRTypeKind::Nominal(HMIRNominal::Qualified(ty)),
+                        qualifiers: HMIRTypeQualifiers::default(),
+                        traits: HMIRTypeTraits {
                             contextual: mode,
                             ..Default::default()
                         },
-                        span.clone(),
-                        None,
-                    ),
+                        decl_span: span.clone(),
+                        debug_name: None,
+                    },
                 )
             } else {
                 ty

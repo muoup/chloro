@@ -1,4 +1,7 @@
-use std::{path::{Path, PathBuf}, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use speedy::{Context, Readable, Reader, Writable, Writer};
 
@@ -338,123 +341,87 @@ impl FloatLiteral {
     }
 }
 
-#[derive(Debug, PartialEq, Copy, Clone)]
-pub enum OperatorType {
-    Plus,
-    Minus,
-    Asterisk,
-    Slash,
-    Percent,
-    NotEqual,
-    Less,
-    Greater,
-    Equal,
-    LessEqual,
-    GreaterEqual,
-    LShift,
-    RShift,
-
-    DoubleAmpersand,
-    DoubleBar,
-    Exclamation,
-    Ampersand,
-    Bar,
-    Caret,
-    Tilda,
-    Increment,
-    Decrement,
-
-    Comma,
-    Access,
-    Arrow,
-    ScopeRes,
-
-    Move,
-    Is,
-    Pipe,
-    BackwardPipe,
-}
-
-impl OperatorType {
-    /// The source spelling of the operator.
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            OperatorType::Plus => "+",
-            OperatorType::Minus => "-",
-            OperatorType::Asterisk => "*",
-            OperatorType::Slash => "/",
-            OperatorType::Percent => "%",
-            OperatorType::NotEqual => "!=",
-            OperatorType::Less => "<",
-            OperatorType::Greater => ">",
-            OperatorType::Equal => "==",
-            OperatorType::LessEqual => "<=",
-            OperatorType::GreaterEqual => ">=",
-            OperatorType::LShift => "<<",
-            OperatorType::RShift => ">>",
-            OperatorType::DoubleAmpersand => "&&",
-            OperatorType::DoubleBar => "||",
-            OperatorType::Exclamation => "!",
-            OperatorType::Ampersand => "&",
-            OperatorType::Bar => "|",
-            OperatorType::Caret => "^",
-            OperatorType::Tilda => "~",
-            OperatorType::Increment => "++",
-            OperatorType::Decrement => "--",
-            OperatorType::Comma => ",",
-            OperatorType::Access => ".",
-            OperatorType::Arrow => "->",
-            OperatorType::ScopeRes => "::",
-            OperatorType::Move => "move",
-            OperatorType::Is => "is",
-            OperatorType::Pipe => "|>",
-            OperatorType::BackwardPipe => "<|",
+macro_rules! define_str_enum {
+    ($name:ident { $($variant:ident => $text:literal),* $(,)? }) => {
+        #[derive(Debug, PartialEq, Copy, Clone)]
+        pub enum $name {
+            $($variant,)*
         }
-    }
-}
 
-#[derive(Debug, PartialEq, Copy, Clone)]
-pub enum PunctuatorType {
-    OpenParen,
-    CloseParen,
-    OpenBracket,
-    CloseBracket,
-    OpenBrace,
-    CloseBrace,
-    Semicolon,
-    Ellipsis,
-    Colon,
-    Period,
-    QuestionMark,
-    Hash,
-    Dollar,
-
-    Apostrophe,
-
-    ThickArrow, /* (=>) */
-}
-
-impl PunctuatorType {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            PunctuatorType::OpenParen => "(",
-            PunctuatorType::CloseParen => ")",
-            PunctuatorType::OpenBracket => "[",
-            PunctuatorType::CloseBracket => "]",
-            PunctuatorType::OpenBrace => "{",
-            PunctuatorType::CloseBrace => "}",
-            PunctuatorType::Semicolon => ";",
-            PunctuatorType::Ellipsis => "...",
-            PunctuatorType::Colon => ":",
-            PunctuatorType::Period => ".",
-            PunctuatorType::QuestionMark => "?",
-            PunctuatorType::Hash => "#",
-            PunctuatorType::Dollar => "$",
-            PunctuatorType::Apostrophe => "'",
-            PunctuatorType::ThickArrow => "=>",
+        impl $name {
+            pub fn as_str(&self) -> &'static str {
+                match self {
+                    $(Self::$variant => $text,)*
+                }
+            }
         }
-    }
+    };
 }
+
+define_str_enum!(OperatorType {
+    Plus => "+",
+    Minus => "-",
+    Asterisk => "*",
+    Slash => "/",
+    Percent => "%",
+    NotEqual => "!=",
+    Less => "<",
+    Greater => ">",
+    Equal => "==",
+    LessEqual => "<=",
+    GreaterEqual => ">=",
+    LShift => "<<",
+    RShift => ">>",
+    DoubleAmpersand => "&&",
+    DoubleBar => "||",
+    Exclamation => "!",
+    Ampersand => "&",
+    Bar => "|",
+    Caret => "^",
+    Tilda => "~",
+    Increment => "++",
+    Decrement => "--",
+    Comma => ",",
+    Access => ".",
+    Arrow => "->",
+    ScopeRes => "::",
+    Move => "move",
+    Is => "is",
+    Pipe => "|>",
+    BackwardPipe => "<|",
+});
+
+define_str_enum!(PunctuatorType {
+    OpenParen => "(",
+    CloseParen => ")",
+    OpenBracket => "[",
+    CloseBracket => "]",
+    OpenBrace => "{",
+    CloseBrace => "}",
+    Semicolon => ";",
+    Ellipsis => "...",
+    Colon => ":",
+    QuestionMark => "?",
+    Hash => "#",
+    Dollar => "$",
+    Apostrophe => "'",
+    ThickArrow => "=>",
+});
+
+define_str_enum!(IntrinsicType {
+    Void => "void",
+    Bool => "bool",
+    Char => "char",
+    Short => "short",
+    Int => "int",
+    Long => "long",
+    Auto => "auto",
+    Float => "float",
+    Double => "double",
+    Unsigned => "unsigned",
+    Signed => "signed",
+    Complex => "_Complex",
+});
 
 #[derive(Debug, PartialEq, Copy, Clone)]
 pub enum KeywordType {
@@ -476,28 +443,16 @@ pub enum KeywordType {
     Struct,
     Enum,
     Union,
-
     Typedef,
-
-    Static,
-    Extern,
-    Const,
     Register,
-    Volatile,
-    Inline,
-    Restrict,
 
     Sizeof,
     Alignof,
     Alignas,
     Offsetof,
 
-    // Chloro Specific
     Import,
     As,
-    Strong,
-    Template,
-    Class,
     Match,
     Yield,
     Comptime,
@@ -509,49 +464,10 @@ pub enum KeywordType {
     Then,
     Safe,
     Hole,
-
     Precondition,
     Postcondition,
 }
 
-#[derive(Debug, PartialEq, Copy, Clone)]
-pub enum IntrinsicType {
-    Void,
-    Bool,
-    Char,
-    Short,
-    Int,
-    Long,
-    Auto,
-    Float,
-    Double,
-    Unsigned,
-    Signed,
-    Complex,
-}
-
-impl IntrinsicType {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            IntrinsicType::Void => "void",
-            IntrinsicType::Bool => "bool",
-            IntrinsicType::Char => "char",
-            IntrinsicType::Short => "short",
-            IntrinsicType::Int => "int",
-            IntrinsicType::Long => "long",
-            IntrinsicType::Auto => "auto",
-            IntrinsicType::Float => "float",
-            IntrinsicType::Double => "double",
-            IntrinsicType::Unsigned => "unsigned",
-            IntrinsicType::Signed => "signed",
-            IntrinsicType::Complex => "_Complex",
-        }
-    }
-}
-
-/// A declaration attribute the compiler understands. The lexer condenses GNU
-/// `__attribute__((...))` lists and C keywords such as `_Noreturn` into these,
-/// dropping any attribute it does not recognize.
 #[derive(Debug, PartialEq, Clone)]
 pub enum AttributeType {
     Noreturn,
@@ -589,9 +505,6 @@ impl TokenKind {
                 let identifier = match keyword {
                     KeywordType::Import => "import",
                     KeywordType::As => "as",
-                    KeywordType::Strong => "strong",
-                    KeywordType::Template => "template",
-                    KeywordType::Class => "class",
                     KeywordType::Match => "match",
                     KeywordType::Yield => "yield",
                     KeywordType::Comptime => "comptime",
@@ -643,6 +556,11 @@ impl From<String> for TokenKind {
             "enum" => TokenKind::Keyword(KeywordType::Enum),
             "union" => TokenKind::Keyword(KeywordType::Union),
             "typedef" => TokenKind::Keyword(KeywordType::Typedef),
+            "register" => TokenKind::Keyword(KeywordType::Register),
+            "sizeof" => TokenKind::Keyword(KeywordType::Sizeof),
+            "alignof" | "_Alignof" => TokenKind::Keyword(KeywordType::Alignof),
+            "alignas" | "_Alignas" => TokenKind::Keyword(KeywordType::Alignas),
+            "__builtin_offsetof" => TokenKind::Keyword(KeywordType::Offsetof),
 
             "int" => TokenKind::Intrinsic(IntrinsicType::Int),
             "long" => TokenKind::Intrinsic(IntrinsicType::Long),
@@ -652,18 +570,12 @@ impl From<String> for TokenKind {
             "_Complex" | "__complex" | "__complex__" => {
                 TokenKind::Intrinsic(IntrinsicType::Complex)
             }
-
             "char" => TokenKind::Intrinsic(IntrinsicType::Char),
             "_Bool" => TokenKind::Intrinsic(IntrinsicType::Bool),
             "void" => TokenKind::Intrinsic(IntrinsicType::Void),
             "auto" => TokenKind::Intrinsic(IntrinsicType::Auto),
             "unsigned" => TokenKind::Intrinsic(IntrinsicType::Unsigned),
             "signed" => TokenKind::Intrinsic(IntrinsicType::Signed),
-            "register" => TokenKind::Keyword(KeywordType::Register),
-            "sizeof" => TokenKind::Keyword(KeywordType::Sizeof),
-            "alignof" | "_Alignof" => TokenKind::Keyword(KeywordType::Alignof),
-            "alignas" | "_Alignas" => TokenKind::Keyword(KeywordType::Alignas),
-            "__builtin_offsetof" => TokenKind::Keyword(KeywordType::Offsetof),
 
             "public" => TokenKind::Specifier(SpecifierType::Public),
             "private" => TokenKind::Specifier(SpecifierType::Private),
@@ -676,16 +588,9 @@ impl From<String> for TokenKind {
             "thread_local" => TokenKind::Specifier(SpecifierType::ThreadLocal),
             "_Noreturn" => TokenKind::Attribute(AttributeType::Noreturn),
 
-            // Chloro Extensions
             "import" => TokenKind::Keyword(KeywordType::Import),
             "as" => TokenKind::Keyword(KeywordType::As),
-
             "move" => TokenKind::Operator(OperatorType::Move),
-
-            "template" => TokenKind::Keyword(KeywordType::Template),
-
-            "class" => TokenKind::Keyword(KeywordType::Class),
-
             "match" => TokenKind::Keyword(KeywordType::Match),
             "yield" => TokenKind::Keyword(KeywordType::Yield),
             "comptime" => TokenKind::Keyword(KeywordType::Comptime),
@@ -696,7 +601,6 @@ impl From<String> for TokenKind {
             "defer" => TokenKind::Keyword(KeywordType::Defer),
             "then" => TokenKind::Keyword(KeywordType::Then),
             "is" => TokenKind::Operator(OperatorType::Is),
-
             "safe" => TokenKind::Keyword(KeywordType::Safe),
             "_" => TokenKind::Keyword(KeywordType::Hole),
             "pre" => TokenKind::Keyword(KeywordType::Precondition),

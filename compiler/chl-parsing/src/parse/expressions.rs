@@ -1,6 +1,6 @@
-use super::types::TagScope;
 use super::parser::LocalName;
-use crate::parse::{try_parse_simple_identifier, ParserData};
+use super::types::TagScope;
+use crate::parse::{ParserData, try_parse_simple_identifier};
 use crate::{
     assert_token_matches,
     log::{parse_point_error, parse_underline_error},
@@ -8,12 +8,12 @@ use crate::{
 };
 use chl_hir::ast::expression::{
     HIRBinOp, HIRClosureParam, HIRExprKind, HIRExpression, HIRInitIndex, HIRMemberDesignator,
-    HIRUnpackBinding,
+    HIRUnOp, HIRUnpackBinding,
 };
 use chl_hir::ast::pattern::{HIRBindingMode, HIRPattern};
 use chl_hir::ast::types::{DeclaredContextuality, HIRTypeKind, HIRTypeLookup};
-use chl_log::catalogue::parse::*;
 use chl_log::CHLResult;
+use chl_log::catalogue::parse::*;
 use chl_namespace::module::QualifiedName;
 use chl_tokens::token::{KeywordType, OperatorType, PunctuatorType, TokenKind};
 use chl_tokens::{identifier, intrinsic, keyword, operator, punctuator, specifier};
@@ -21,11 +21,12 @@ use chl_util::identifier::CHLIdent;
 use chl_util::unsafe_float::FloatWrapper;
 
 use crate::parse::operators::{
-    binop_prec, parse_binop, parse_postfix_unop, parse_prefix_unop, take_emit, unop_prec, PrecOperator,
+    EMIT_RBP, InfixOp, PostfixOp, next_infix, parse_prefix_unop, peek_postfix, prefix_rbp,
+    take_emit,
 };
 use crate::parse::types::{
-    application_suffix, parse_abstract_type, parse_args, parse_declaration_head, parse_declarator,
-    parse_typed_declarator, starts_type, DeclaratorKind, TypePosition,
+    DeclaratorKind, TypePosition, application_suffix, parse_abstract_type, parse_args,
+    parse_declaration_head, parse_declarator, parse_typed_declarator, starts_type,
 };
 use crate::parse::{
     parse_block, parse_expression_block, parse_intrinsic, try_parse_qualified_name,
@@ -36,7 +37,11 @@ fn parse_at_intrinsic_expr(
     ident: &str,
     start_index: usize,
 ) -> CHLResult<HIRExpression> {
-    assert_token_matches!(data.tokens, TokenKind::CompilerIdentifier(_), "an '@' intrinsic");
+    assert_token_matches!(
+        data.tokens,
+        TokenKind::CompilerIdentifier(_),
+        "an '@' intrinsic"
+    );
 
     match ident {
         "unsafe" => {
@@ -63,7 +68,14 @@ fn parse_at_intrinsic_expr(
             let mut args = parse_args(data)?.into_iter();
             let (Some(signature), Some(value), None) = (args.next(), args.next(), args.next())
             else {
-                return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("a signature and a staged value".into(), Some("in @reify".into())));
+                return parse_point_error(
+                    &data.tokens,
+                    &EXPECTED_SYNTAX,
+                    (
+                        "a signature and a staged value".into(),
+                        Some("in @reify".into()),
+                    ),
+                );
             };
 
             Ok(HIRExprKind::Reify {
@@ -86,11 +98,25 @@ fn parse_at_intrinsic_expr(
             let mut bindings = Vec::new();
             while !try_next!(data.tokens, punctuator!(CloseBrace)) {
                 let Some(field) = try_parse_simple_identifier(&mut data.tokens) else {
-                    return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("a field identifier".into(), Some("in @unpack binding".into())));
+                    return parse_point_error(
+                        &data.tokens,
+                        &EXPECTED_SYNTAX,
+                        (
+                            "a field identifier".into(),
+                            Some("in @unpack binding".into()),
+                        ),
+                    );
                 };
                 assert_token_matches!(data.tokens, punctuator!(Colon), "':'");
                 let Some(binding) = try_parse_simple_identifier(&mut data.tokens) else {
-                    return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("a binding identifier".into(), Some("in @unpack binding".into())));
+                    return parse_point_error(
+                        &data.tokens,
+                        &EXPECTED_SYNTAX,
+                        (
+                            "a binding identifier".into(),
+                            Some("in @unpack binding".into()),
+                        ),
+                    );
                 };
 
                 bindings.push(HIRUnpackBinding { field, binding });
@@ -132,134 +158,212 @@ fn parse_at_intrinsic_expr(
 }
 
 pub(crate) fn parse_expr(data: &mut ParserData) -> CHLResult<HIRExpression> {
-    let mut op_stack = Vec::new();
-    let mut expr_stack = Vec::new();
+    parse_expr_bp(data, 0, TypePosition::Expression)
+}
 
-    parse_expr_val(data, &mut expr_stack, &mut op_stack, TypePosition::Expression)?;
-    while let Some(()) = parse_expr_op_concat(data, &mut expr_stack, &mut op_stack)? {}
+fn parse_expr_bp(
+    data: &mut ParserData,
+    min_bp: u8,
+    position: TypePosition,
+) -> CHLResult<HIRExpression> {
+    let mut lhs = parse_prefix(data, position)?;
 
-    let ternary = if try_next!(data.tokens, punctuator!(QuestionMark)) {
-        compress_stack(
-            data,
-            &mut expr_stack,
-            &mut op_stack,
-            binop_prec(HIRBinOp::Assign(None)).saturating_sub(1),
-        )?;
-
-        let Some(condition) = expr_stack.pop() else {
-            return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("an expression".into(), Some("before '?'".into())));
+    loop {
+        if let Some((l_bp, op)) = peek_postfix(data) {
+            if l_bp < min_bp {
+                break;
+            }
+            lhs = parse_postfix_op(data, lhs, op)?;
+            continue;
+        }
+        let Some((r_bp, op)) = next_infix(data, min_bp) else {
+            break;
         };
+        lhs = parse_infix_op(data, lhs, op, r_bp)?;
+    }
 
-        data.change_comma_mode(true);
-        let then_branch = parse_expr(data);
-        data.pop_comma_mode();
-        let then_branch = then_branch?;
-        assert_token_matches!(data.tokens, punctuator!(Colon), "':'");
-        let else_branch = parse_expr(data)?;
-        let range = condition.range.cover(&else_branch.range);
+    Ok(lhs)
+}
 
-        Some(
-            HIRExprKind::Ternary {
-                condition: Box::new(condition),
-                then_branch: Box::new(then_branch),
-                else_branch: Box::new(else_branch),
+fn parse_prefix(data: &mut ParserData, position: TypePosition) -> CHLResult<HIRExpression> {
+    let start = data.tokens.index;
+    if let Some(qualifier) = take_emit(data) {
+        if try_next!(data.tokens, punctuator!(Dollar)) {
+            data.change_comma_mode(false);
+            let expr = parse_expr(data);
+            data.pop_comma_mode();
+            let expr = Box::new(expr?);
+            let end = data.tokens.index;
+            let range = data.token_range(start, end);
+            return Ok(HIRExprKind::Emit { expr, qualifier }.into_expr(start, end, range));
+        }
+        let rhs = parse_expr_bp(data, EMIT_RBP, position)?;
+        let end = data.tokens.index;
+        let range = data.token_range(start, start + 1).cover(&rhs.range);
+        return Ok(HIRExprKind::Emit {
+            expr: Box::new(rhs),
+            qualifier,
+        }
+        .into_expr(start, end, range));
+    }
+
+    let as_target = matches!(position, TypePosition::AsTarget);
+    let is_qualified_type = peek_kind!(data.tokens, operator!(Minus) | operator!(Plus))
+        && crate::parse::types::qualified_type(data);
+    if !is_qualified_type {
+        if let Some(op) = parse_prefix_unop(data, !as_target)? {
+            let r_bp = prefix_rbp(&op);
+            let rhs = parse_expr_bp(data, r_bp, position)?;
+            let range = rhs.range.clone();
+            return Ok(HIRExprKind::UnOp {
+                operator: op,
+                operand: Box::new(rhs),
             }
             .into_expr(
                 data.tokens.index.saturating_sub(1),
                 data.tokens.index,
                 range,
-            ),
-        )
-    } else {
-        None
-    };
-
-    if let Some(ternary) = ternary {
-        expr_stack.push(ternary);
+            ));
+        }
     }
 
-    compress_stack(data, &mut expr_stack, &mut op_stack, 100)?;
-
-    let Some(expr) = expr_stack.pop() else {
-        return parse_point_error(
-            &data.tokens,
-            &EXPECTED_SYNTAX,
-            ("an expression".into(), Some("after operator".into())),
-        );
-    };
-
-    if !expr_stack.is_empty() {
-        return parse_point_error(
-            &data.tokens,
-            &STACK_STATE,
-            ("expression".into(), "empty".into(), format!("{:#?}", expr_stack)),
-        );
-    }
-
-    if !op_stack.is_empty() {
-        return parse_point_error(
-            &data.tokens,
-            &STACK_STATE,
-            ("operator".into(), "empty".into(), format!("{:#?}", op_stack)),
-        );
-    }
-
-    Ok(expr)
+    parse_primary(data, position)
 }
 
-pub(crate) fn parse_expr_op_concat(
+fn parse_postfix_op(
     data: &mut ParserData,
-    expr_stack: &mut Vec<HIRExpression>,
-    op_stack: &mut Vec<PrecOperator>,
-) -> CHLResult<Option<()>> {
-    let Some(op) = parse_binop(data).ok() else {
-        return Ok(None);
-    };
-
-    let op_prec = binop_prec(op.clone());
-    let right_associative = matches!(op, HIRBinOp::Assign(_));
-    compress_stack(
-        data,
-        expr_stack,
-        op_stack,
-        if right_associative {
-            op_prec.saturating_sub(1)
-        } else {
-            op_prec
-        },
-    )?;
-
-    let start_index = data.tokens.index;
-    let expr = match op {
-        HIRBinOp::MethodCall => {
-            let callee = expr_stack.pop().expect("a call has a callee");
-            parse_call(data, callee)?
+    lhs: HIRExpression,
+    op: PostfixOp,
+) -> CHLResult<HIRExpression> {
+    match op {
+        PostfixOp::ScopeAccess => {
+            data.tokens.next();
+            let Some(member) = try_parse_simple_identifier(&mut data.tokens) else {
+                return parse_point_error(
+                    &data.tokens,
+                    &EXPECTED_SYNTAX,
+                    ("a member name".into(), Some("after '::'".into())),
+                );
+            };
+            let end = data.tokens.index;
+            let range = lhs
+                .range
+                .cover(&data.token_range(end.saturating_sub(1), end));
+            Ok(HIRExprKind::ScopeAccess {
+                base: Box::new(lhs),
+                member,
+            }
+            .into_expr(end.saturating_sub(1), end, range))
         }
-        HIRBinOp::Access { .. } => {
+        PostfixOp::Call => parse_call(data, lhs),
+        PostfixOp::Index => {
+            let start = data.tokens.index;
+            data.tokens.next();
+            let rhs = if try_next!(data.tokens, punctuator!(CloseBracket)) {
+                HIRExprKind::Void.into_expr(
+                    start,
+                    data.tokens.index,
+                    data.token_range(start, data.tokens.index),
+                )
+            } else {
+                let index = parse_expr(data)?;
+                assert_token_matches!(data.tokens, punctuator!(CloseBracket), "']'");
+                index
+            };
+            let end = data.tokens.index;
+            let range = lhs.range.cover(&data.token_range(start, end));
+            Ok(HIRExprKind::BinOp {
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                op: HIRBinOp::ArrayIndex,
+            }
+            .into_expr(end.saturating_sub(1), end, range))
+        }
+        PostfixOp::Access { indirect } => {
+            data.tokens.next();
+            let start = data.tokens.index;
             let Some(member) = try_parse_simple_identifier(&mut data.tokens) else {
                 return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("a member name".into(), None));
             };
-            let member = HIRExprKind::Identifier {
-                name: QualifiedName::root(member),
-            };
-            expr_stack.push(data.expr_from(start_index, member));
-            op_stack.push(PrecOperator::BinOp(op));
-            compress_one_expr(data, expr_stack, op_stack)?
+            let member = data.expr_from(
+                start,
+                HIRExprKind::Identifier {
+                    name: QualifiedName::root(member),
+                },
+            );
+            let range = lhs.range.cover(&member.range);
+            let end = data.tokens.index;
+            Ok(HIRExprKind::BinOp {
+                lhs: Box::new(lhs),
+                rhs: Box::new(member),
+                op: HIRBinOp::Access { indirect },
+            }
+            .into_expr(end.saturating_sub(1), end, range))
         }
-        _ => {
+        PostfixOp::Is => {
+            data.tokens.next();
+            let pattern = parse_pattern(data)?;
+            let range = lhs.range.clone();
+            let end = data.tokens.index;
+            Ok(HIRExprKind::UnOp {
+                operator: HIRUnOp::Is(Box::new(pattern)),
+                operand: Box::new(lhs),
+            }
+            .into_expr(end.saturating_sub(1), end, range))
+        }
+        PostfixOp::UnOp(operator) => {
+            data.tokens.next();
+            let range = lhs.range.clone();
+            let end = data.tokens.index;
+            Ok(HIRExprKind::UnOp {
+                operator,
+                operand: Box::new(lhs),
+            }
+            .into_expr(end.saturating_sub(1), end, range))
+        }
+    }
+}
+
+fn parse_infix_op(
+    data: &mut ParserData,
+    lhs: HIRExpression,
+    op: InfixOp,
+    r_bp: u8,
+) -> CHLResult<HIRExpression> {
+    match op {
+        InfixOp::Ternary => {
+            data.change_comma_mode(true);
+            let then_branch = parse_expr(data);
+            data.pop_comma_mode();
+            let then_branch = then_branch?;
+            assert_token_matches!(data.tokens, punctuator!(Colon), "':'");
+            let else_branch = parse_expr_bp(data, r_bp, TypePosition::Expression)?;
+            let range = lhs.range.cover(&else_branch.range);
+            let end = data.tokens.index;
+            Ok(HIRExprKind::Ternary {
+                condition: Box::new(lhs),
+                then_branch: Box::new(then_branch),
+                else_branch: Box::new(else_branch),
+            }
+            .into_expr(end.saturating_sub(1), end, range))
+        }
+        InfixOp::BinOp(op) => {
             let position = if matches!(op, HIRBinOp::As) {
                 TypePosition::AsTarget
             } else {
                 TypePosition::Expression
             };
-            op_stack.push(PrecOperator::BinOp(op));
-            parse_expr_val(data, expr_stack, op_stack, position)?;
-            return Ok(Some(()));
+            let rhs = parse_expr_bp(data, r_bp, position)?;
+            let range = lhs.range.cover(&rhs.range);
+            let end = data.tokens.index;
+            Ok(HIRExprKind::BinOp {
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                op,
+            }
+            .into_expr(end.saturating_sub(1), end, range))
         }
-    };
-    expr_stack.push(parse_scope_suffix(data, expr, start_index)?);
-    parse_postfix(data, expr_stack, op_stack)?;
-    Ok(Some(()))
+    }
 }
 
 fn parse_call(data: &mut ParserData, callee: HIRExpression) -> CHLResult<HIRExpression> {
@@ -275,7 +379,6 @@ fn parse_call(data: &mut ParserData, callee: HIRExpression) -> CHLResult<HIRExpr
     .into_expr(start_index, data.tokens.index, range))
 }
 
-// An argument of a call, '.name = value' when it names the parameter it binds
 pub(crate) fn parse_argument(data: &mut ParserData) -> CHLResult<HIRExpression> {
     let start_index = data.tokens.index;
     if try_next!(data.tokens, operator!(Access)) {
@@ -320,7 +423,6 @@ fn parse_argument_value(data: &mut ParserData) -> CHLResult<HIRExpression> {
     parse_expr(data)
 }
 
-// REVIEW: Why is va_arg special cased in parsing here?
 fn is_va_arg_callee(expression: &HIRExpression) -> bool {
     matches!(
         &expression.kind,
@@ -328,10 +430,7 @@ fn is_va_arg_callee(expression: &HIRExpression) -> bool {
     )
 }
 
-fn parse_va_arg_call(data: &mut ParserData, expr_stack: &mut Vec<HIRExpression>) -> CHLResult<()> {
-    let callee = expr_stack
-        .pop()
-        .expect("va_arg callee missing from expression stack");
+fn parse_va_arg_call(data: &mut ParserData, callee: HIRExpression) -> CHLResult<HIRExpression> {
     assert_token_matches!(data.tokens, punctuator!(OpenParen), "'('");
     data.change_comma_mode(false);
     let list = parse_expr(data)?;
@@ -340,20 +439,15 @@ fn parse_va_arg_call(data: &mut ParserData, expr_stack: &mut Vec<HIRExpression>)
     let (_, ty, _) = parse_typed_declarator(data, TagScope::Module)?;
     assert_token_matches!(data.tokens, punctuator!(CloseParen), "')'");
 
-    expr_stack.push(
-        HIRExprKind::VaArg {
-            list: Box::new(list),
-            ty,
-        }
-        .into_expr(
-            data.tokens.index.saturating_sub(1),
-            data.tokens.index,
-            callee
-                .range
-                .cover(&data.token_range(data.tokens.index.saturating_sub(1), data.tokens.index)),
-        ),
-    );
-    Ok(())
+    let end = data.tokens.index;
+    let range = callee
+        .range
+        .cover(&data.token_range(end.saturating_sub(1), end));
+    Ok(HIRExprKind::VaArg {
+        list: Box::new(list),
+        ty,
+    }
+    .into_expr(end.saturating_sub(1), end, range))
 }
 
 pub(crate) fn parse_pattern(data: &mut ParserData) -> CHLResult<HIRPattern> {
@@ -395,7 +489,10 @@ pub(crate) fn parse_pattern(data: &mut ParserData) -> CHLResult<HIRPattern> {
                     return parse_point_error(
                         &data.tokens,
                         &EXPECTED_SYNTAX,
-                        ("'&'".into(), Some("after 'const auto' in a binding pattern".into())),
+                        (
+                            "'&'".into(),
+                            Some("after 'const auto' in a binding pattern".into()),
+                        ),
                     );
                 }
             };
@@ -415,14 +512,17 @@ pub(crate) fn parse_pattern(data: &mut ParserData) -> CHLResult<HIRPattern> {
             })
         }
 
-        // '_::some(x)' names a variant of the subject's own type
         keyword!(Hole) => {
             data.tokens.next();
             if !try_next!(data.tokens, operator!(ScopeRes)) {
                 return Ok(HIRPattern::Wildcard);
             }
             let Some(name) = try_parse_simple_identifier(&mut data.tokens) else {
-                return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("a variant name".into(), None));
+                return parse_point_error(
+                    &data.tokens,
+                    &EXPECTED_SYNTAX,
+                    ("a variant name".into(), None),
+                );
             };
             parse_variant_pattern(data, None, name)
         }
@@ -438,7 +538,10 @@ pub(crate) fn parse_pattern(data: &mut ParserData) -> CHLResult<HIRPattern> {
                 return Ok(HIRPattern::Value(data.expr_from(start_index, kind)));
             }
 
-            let scoped = matches!(application_suffix(&data.tokens, end), Some(operator!(ScopeRes)));
+            let scoped = matches!(
+                application_suffix(&data.tokens, end),
+                Some(operator!(ScopeRes))
+            );
             let (sum, name, qualifier_end) = if scoped {
                 let args = parse_args(data)?;
                 let end = data.tokens.index;
@@ -452,28 +555,40 @@ pub(crate) fn parse_pattern(data: &mut ParserData) -> CHLResult<HIRPattern> {
                 };
                 (Some((path, Some(args))), name, end)
             } else {
-                let sum = path.namespace.parent_and_name()
+                let sum = path
+                    .namespace
+                    .parent_and_name()
                     .map(|(namespace, name)| (QualifiedName::new(namespace, name), None));
                 (sum, path.name, end)
             };
 
             let qualifier = sum.map(|(name, args)| {
                 let range = data.token_range(start_index, qualifier_end);
-                let kind = HIRTypeKind::Identifier { name, lookup: HIRTypeLookup::Standard, args };
+                let kind = HIRTypeKind::Identifier {
+                    name,
+                    lookup: HIRTypeLookup::Standard,
+                    args,
+                };
                 let ty = kind.to_type().with_range(range.clone());
                 Box::new(HIRExprKind::Type(ty).into_expr(start_index, qualifier_end, range))
             });
             parse_variant_pattern(data, qualifier, name)
         }
 
-        _ => parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("a pattern value".into(), None)),
+        _ => parse_point_error(
+            &data.tokens,
+            &EXPECTED_SYNTAX,
+            ("a pattern value".into(), None),
+        ),
     }
 }
 
 fn note_pattern_binding(data: &mut ParserData, pattern: &HIRPattern) {
     match pattern {
         HIRPattern::Binding { name, .. } => data.note_local_name(name.clone(), LocalName::Value),
-        HIRPattern::Variant { inner: Some(inner), .. } => note_pattern_binding(data, inner),
+        HIRPattern::Variant {
+            inner: Some(inner), ..
+        } => note_pattern_binding(data, inner),
         _ => {}
     }
 }
@@ -483,7 +598,11 @@ fn parse_variant_pattern(
     qualifier: Option<Box<HIRExpression>>,
     name: CHLIdent,
 ) -> CHLResult<HIRPattern> {
-    assert_token_matches!(data.tokens, punctuator!(OpenParen), "'(' after the variant name");
+    assert_token_matches!(
+        data.tokens,
+        punctuator!(OpenParen),
+        "'(' after the variant name"
+    );
     let inner = if try_next!(data.tokens, punctuator!(CloseParen)) {
         None
     } else {
@@ -499,111 +618,11 @@ fn parse_variant_pattern(
     })
 }
 
-fn compress_one_expr(
-    data: &mut ParserData,
-    expr_stack: &mut Vec<HIRExpression>,
-    op_stack: &mut Vec<PrecOperator>,
-) -> CHLResult<HIRExpression> {
-    let Some(op) = op_stack.pop() else {
-        return parse_point_error(&data.tokens, &STACK_STATE, ("operator".into(), "valid".into(), format!("{op_stack:?}")));
-    };
-
-    match op {
-        PrecOperator::Emit(start, qualifier) => {
-            let rhs = expr_stack.pop().expect("emit has an operand");
-            let end = data.tokens.index;
-            let range = data.token_range(start, start + 1).cover(&rhs.range);
-            Ok(HIRExprKind::Emit { expr: Box::new(rhs), qualifier }.into_expr(start, end, range))
-        }
-        PrecOperator::UnOp(un_op) => {
-            let rhs = expr_stack.pop().unwrap();
-            let range = rhs.range.clone();
-
-            let acc = HIRExprKind::UnOp {
-                operator: un_op,
-                operand: Box::new(rhs),
-            };
-
-            Ok(acc.into_expr(
-                data.tokens.index.saturating_sub(1),
-                data.tokens.index,
-                range,
-            ))
-        }
-        PrecOperator::BinOp(bin_op) => {
-            let rhs = expr_stack.pop().unwrap();
-            let lhs = expr_stack.pop().unwrap();
-            let range = lhs.range.cover(&rhs.range);
-
-            let acc = HIRExprKind::BinOp {
-                lhs: Box::new(lhs),
-                rhs: Box::new(rhs),
-                op: bin_op,
-            };
-
-            Ok(acc.into_expr(
-                data.tokens.index.saturating_sub(1),
-                data.tokens.index,
-                range,
-            ))
-        }
-    }
-}
-
-pub(crate) fn compress_stack(
-    data: &mut ParserData,
-    expr_stack: &mut Vec<HIRExpression>,
-    op_stack: &mut Vec<PrecOperator>,
-    rprec: u8,
-) -> CHLResult<()> {
-    if op_stack.is_empty() {
-        return Ok(());
-    }
-
-    while let Some(op2) = op_stack.last() {
-        if op2.get_precedence() > rprec {
-            break;
-        }
-
-        let expr = compress_one_expr(data, expr_stack, op_stack)?;
-        expr_stack.push(expr);
-    }
-
-    Ok(())
-}
-
-fn parse_expr_val(
-    data: &mut ParserData,
-    expr_stack: &mut Vec<HIRExpression>,
-    op_stack: &mut Vec<PrecOperator>,
-    position: TypePosition,
-) -> CHLResult<()> {
+fn parse_primary(data: &mut ParserData, position: TypePosition) -> CHLResult<HIRExpression> {
     let start_index = data.tokens.index;
-
     let as_target = matches!(position, TypePosition::AsTarget);
-    let mut qualifier_block = DeclaredContextuality::Implicit;
-    loop {
-        let start = data.tokens.index;
-        if let Some(qualifier) = take_emit(data) {
-            if peek_kind!(data.tokens, punctuator!(Dollar)) {
-                qualifier_block = qualifier;
-                data.tokens.back();
-                break;
-            }
-            op_stack.push(PrecOperator::Emit(start, qualifier));
-        } else if peek_kind!(data.tokens, operator!(Minus) | operator!(Plus))
-            && crate::parse::types::qualified_type(data)
-        {
-            break;
-        } else if let Some(op) = parse_prefix_unop(data, !as_target)? {
-            op_stack.push(PrecOperator::UnOp(op));
-        } else {
-            break;
-        }
-    }
 
-    // A type in value position, 'opt(int)' as a comptime argument or the head of 'T::member'
-    let acc = if !data.c_mode && !data.in_include() && starts_type(data, position)? {
+    if !data.c_mode && !data.in_include() && starts_type(data, position)? {
         let type_start = data.tokens.index;
         let ty = if as_target {
             let (base, _) = parse_declaration_head(data, TagScope::Value)?;
@@ -619,13 +638,14 @@ fn parse_expr_val(
             );
         }
 
-        HIRExprKind::Type(ty).into_expr(
+        return Ok(HIRExprKind::Type(ty).into_expr(
             type_start,
             data.tokens.index,
             data.token_range(type_start, data.tokens.index),
-        )
-    } else {
-        match &next_kind!(data.tokens)? {
+        ));
+    }
+
+    let kind = match &next_kind!(data.tokens)? {
         TokenKind::IntLiteral(literal) => HIRExprKind::IntLiteral {
             magnitude: literal.magnitude,
             base: literal.base,
@@ -635,9 +655,11 @@ fn parse_expr_val(
             suffix: literal.suffix,
             val: literal.value.into(),
         },
-        TokenKind::StringLiteral(value) => HIRExprKind::StringLiteral { val: value.clone(), c_mode: data.c_mode || data.in_include() },
+        TokenKind::StringLiteral(value) => HIRExprKind::StringLiteral {
+            val: value.clone(),
+            c_mode: data.c_mode || data.in_include(),
+        },
 
-        // In value position this is the address of a label rather than a logical and.
         operator!(DoubleAmpersand) => {
             let Some(name) = try_parse_simple_identifier(&mut data.tokens) else {
                 return parse_point_error(
@@ -651,7 +673,11 @@ fn parse_expr_val(
 
         TokenKind::Operator(OperatorType::Access) => {
             if !try_next!(data.tokens, punctuator!(OpenBrace)) {
-                return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("'{'".into(), Some("after '.'".into())));
+                return parse_point_error(
+                    &data.tokens,
+                    &EXPECTED_SYNTAX,
+                    ("'{'".into(), Some("after '.'".into())),
+                );
             }
 
             data.tokens.back();
@@ -663,7 +689,10 @@ fn parse_expr_val(
             loop {
                 let param_start = data.tokens.index;
                 let (Some(name), ty, _) = parse_typed_declarator(data, TagScope::Module)? else {
-                    let expected = ("a typed closure parameter".into(), Some("such as 'auto value'".into()));
+                    let expected = (
+                        "a typed closure parameter".into(),
+                        Some("such as 'auto value'".into()),
+                    );
                     return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, expected);
                 };
                 let range = data.token_range(param_start, data.tokens.index);
@@ -685,7 +714,10 @@ fn parse_expr_val(
                         return parse_point_error(
                             &data.tokens,
                             &EXPECTED_SYNTAX,
-                            ("a continuation in an enclosing block".into(), Some("at 'then'".into())),
+                            (
+                                "a continuation in an enclosing block".into(),
+                                Some("at 'then'".into()),
+                            ),
                         );
                     }
                     data.tokens.next();
@@ -716,8 +748,7 @@ fn parse_expr_val(
         TokenKind::CompilerIdentifier(ident) => {
             let ident = ident.clone();
             data.back();
-            expr_stack.push(parse_at_intrinsic_expr(data, ident.as_str(), start_index)?);
-            return Ok(());
+            return parse_at_intrinsic_expr(data, ident.as_str(), start_index);
         }
         TokenKind::Identifier(_) => {
             data.back();
@@ -729,15 +760,10 @@ fn parse_expr_val(
                     matches!(token.kind, TokenKind::Punctuator(PunctuatorType::OpenParen))
                 })
             {
-                expr_stack.push(expr);
-                parse_va_arg_call(data, expr_stack)?;
-                return Ok(());
+                return parse_va_arg_call(data, expr);
             }
 
             if try_next!(data.tokens, TokenKind::Identifier(_)) {
-                // A common type error is of the form `A b` where A is not a recognized type, this would be picked up
-                // as an "found unknown token identifer" error but can be far more accurately diagnosed as a missing
-                // type error. There is no valid syntax of an identifier followed by another identifier otherwise
                 return parse_underline_error(&UNRESOLVED_VARIABLE_TYPE, (), expr.token_range());
             }
 
@@ -751,11 +777,7 @@ fn parse_expr_val(
 
         TokenKind::Keyword(keyword) => {
             let keyword = *keyword;
-            let mut kind = parse_keyword_expr(data, keyword)?.kind;
-            if let HIRExprKind::Emit { qualifier, .. } = &mut kind {
-                *qualifier = qualifier_block;
-            }
-            kind
+            parse_keyword_expr(data, keyword)?.kind
         }
 
         TokenKind::Punctuator(PunctuatorType::OpenParen)
@@ -765,9 +787,7 @@ fn parse_expr_val(
         }
         TokenKind::Punctuator(PunctuatorType::OpenParen) => {
             data.change_comma_mode(true);
-
             let expr = parse_expr(data)?;
-
             data.pop_comma_mode();
 
             assert_token_matches!(
@@ -792,99 +812,38 @@ fn parse_expr_val(
 
         TokenKind::Punctuator(PunctuatorType::OpenBrace) => {
             data.tokens.back();
-
             parse_structured_initialization(data)?.kind
-        }
-
-        TokenKind::Punctuator(PunctuatorType::OpenBracket) => {
-            if try_next!(
-                data.tokens,
-                TokenKind::Punctuator(PunctuatorType::CloseBracket)
-            ) {
-                expr_stack.push(HIRExprKind::Void.into_expr(
-                    start_index,
-                    data.tokens.index,
-                    data.token_range(start_index, data.tokens.index),
-                ));
-                return Ok(());
-            }
-
-            let index = parse_expr(data)?;
-            assert_token_matches!(
-                data.tokens,
-                TokenKind::Punctuator(PunctuatorType::CloseBracket),
-                "']'"
-            );
-
-            index.kind
         }
 
         _ => {
             data.back();
-            return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("an expression value".into(), None));
+            return parse_point_error(
+                &data.tokens,
+                &EXPECTED_SYNTAX,
+                ("an expression value".into(), None),
+            );
         }
-    }
-        .into_expr(
-            start_index,
-            data.tokens.index,
-            data.token_range(start_index, data.tokens.index),
-        )
     };
 
-    expr_stack.push(parse_scope_suffix(data, acc, start_index)?);
-
-    parse_postfix(data, expr_stack, op_stack)
+    Ok(kind.into_expr(
+        start_index,
+        data.tokens.index,
+        data.token_range(start_index, data.tokens.index),
+    ))
 }
 
-fn parse_postfix(
-    data: &mut ParserData,
-    expr_stack: &mut Vec<HIRExpression>,
-    op_stack: &mut Vec<PrecOperator>,
-) -> CHLResult<()> {
-    while let Some(op) = parse_postfix_unop(data)? {
-        let prec = unop_prec(op.clone());
-
-        compress_stack(data, expr_stack, op_stack, prec)?;
-        op_stack.push(PrecOperator::UnOp(op));
-    }
-
-    Ok(())
-}
-
-// Postfix '::member' on a computed base, '(std::opt(int))::some'
-fn parse_scope_suffix(
-    data: &mut ParserData,
-    mut base: HIRExpression,
-    start_index: usize,
-) -> CHLResult<HIRExpression> {
-    while try_next!(data.tokens, operator!(ScopeRes)) {
-        let Some(member) = try_parse_simple_identifier(&mut data.tokens) else {
-            return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("a member name".into(), Some("after '::'".into())));
-        };
-
-        base = HIRExprKind::ScopeAccess {
-            base: Box::new(base),
-            member,
-        }
-        .into_expr(
-            start_index,
-            data.tokens.index,
-            data.token_range(start_index, data.tokens.index),
-        );
-    }
-
-    Ok(base)
-}
-
-pub(crate) fn parse_expr_identifier(data: &mut ParserData) -> CHLResult<HIRExpression> {
+fn parse_expr_identifier(data: &mut ParserData) -> CHLResult<HIRExpression> {
     let start_index = data.tokens.index;
-    // '_::none' and 'T::none' start from a type rather than a namespace
     if try_next!(data.tokens, keyword!(Hole)) {
         let members = match try_next!(data.tokens, operator!(ScopeRes)) {
             true => match try_parse_qualified_name(&mut data.tokens)? {
                 Some(name) => [name.namespace.segments(), &[name.name]].concat(),
                 None => {
-                    return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("a member after '_::'".into(), None));
+                    return parse_point_error(
+                        &data.tokens,
+                        &EXPECTED_SYNTAX,
+                        ("a member after '_::'".into(), None),
+                    );
                 }
             },
             false => Vec::new(),
@@ -925,7 +884,12 @@ pub(crate) fn parse_expr_identifier(data: &mut ParserData) -> CHLResult<HIRExpre
     Ok(scope_access(data, base, path.split_off(1), start_index))
 }
 
-fn scope_access(data: &ParserData, base: HIRExprKind, members: Vec<CHLIdent>, start_index: usize) -> HIRExpression {
+fn scope_access(
+    data: &ParserData,
+    base: HIRExprKind,
+    members: Vec<CHLIdent>,
+    start_index: usize,
+) -> HIRExpression {
     let range = data.token_range(start_index, data.tokens.index);
     members.into_iter().fold(
         base.into_expr(start_index, data.tokens.index, range.clone()),
@@ -1088,7 +1052,6 @@ pub(crate) fn parse_keyword_expr(
             if keyword_type == KeywordType::Emit {
                 assert_token_matches!(data.tokens, punctuator!(Dollar), "'$' after 'emit'");
             }
-            // 'f(emit $ a, b)' passes two arguments.
             data.change_comma_mode(false);
             let expr = parse_expr(data);
             data.pop_comma_mode();
@@ -1096,7 +1059,10 @@ pub(crate) fn parse_keyword_expr(
             let expr = Box::new(expr?);
             Ok(match keyword_type {
                 KeywordType::Comptime => HIRExprKind::Comptime { expr },
-                _ => HIRExprKind::Emit { expr, qualifier: DeclaredContextuality::Implicit },
+                _ => HIRExprKind::Emit {
+                    expr,
+                    qualifier: DeclaredContextuality::Implicit,
+                },
             })
         }
         _ => {
@@ -1114,7 +1080,7 @@ pub(crate) fn parse_keyword_expr(
     })
 }
 
-pub(crate) fn parse_structured_initialization(data: &mut ParserData) -> CHLResult<HIRExpression> {
+fn parse_structured_initialization(data: &mut ParserData) -> CHLResult<HIRExpression> {
     let init_index = data.tokens.index;
     assert_token_matches!(
         data.tokens,
@@ -1148,7 +1114,6 @@ pub(crate) fn parse_structured_initialization(data: &mut ParserData) -> CHLResul
         });
 
         if !try_next!(data.tokens, operator!(Comma)) {
-            // If we didn't find a comma, it must be the end of the initializer list
             assert_token_matches!(data.tokens, punctuator!(CloseBrace), "'}'");
             break;
         }

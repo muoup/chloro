@@ -49,13 +49,13 @@ pub(crate) fn apply(
                 inner: base,
                 alignment,
             });
-            env.resolver_mut().types.intern(HMIRType::new(
+            env.resolver_mut().types.intern(HMIRType {
                 kind,
-                HMIRTypeQualifiers::default(),
-                HMIRTypeTraits::default(),
-                span.clone(),
-                None,
-            ))
+                qualifiers: HMIRTypeQualifiers::default(),
+                traits: HMIRTypeTraits::default(),
+                decl_span: span.clone(),
+                debug_name: None,
+            })
         }
         None => base,
     };
@@ -63,13 +63,13 @@ pub(crate) fn apply(
         return base;
     }
     let kind = HMIRTypeKind::Nominal(HMIRNominal::Qualified(base));
-    env.resolver_mut().types.intern(HMIRType::new(
+    env.resolver_mut().types.intern(HMIRType {
         kind,
-        added_qualifiers,
-        added_traits,
-        span.clone(),
-        None,
-    ))
+        qualifiers: added_qualifiers,
+        traits: added_traits,
+        decl_span: span.clone(),
+        debug_name: None,
+    })
 }
 
 pub fn unqualified(
@@ -110,13 +110,13 @@ pub(crate) fn specify(
     let kind = HMIRTypeKind::Nominal(HMIRNominal::Qualified(ty));
     types::realize_type(
         env,
-        HMIRType::new(
+        HMIRType {
             kind,
-            merged,
-            HMIRTypeTraits::default(),
-            span.clone(),
-            None,
-        ),
+            qualifiers: merged,
+            traits: HMIRTypeTraits::default(),
+            decl_span: span.clone(),
+            debug_name: None,
+        },
     )
 }
 
@@ -176,19 +176,19 @@ fn rebuild(
     if qualifiers == base_qualifiers && alignment == base_alignment && traits == env.traits(view) {
         return view;
     }
-    let base = match env.resolve_type_id(view).kind() {
+    let base = match &env.resolve_type_id(view).kind {
         _ if !base_exceeds(base_qualifiers, base_alignment) => view,
         kind @ (HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_) | HMIRTypeKind::PointerTo { .. }) => {
             let kind = kind.clone();
             types::realize_type(
                 context.env_mut(),
-                HMIRType::new(
+                HMIRType {
                     kind,
-                    HMIRTypeQualifiers::default(),
-                    HMIRTypeTraits::default(),
-                    span.clone(),
-                    None,
-                ),
+                    qualifiers: HMIRTypeQualifiers::default(),
+                    traits: HMIRTypeTraits::default(),
+                    decl_span: span.clone(),
+                    debug_name: None,
+                },
             )
         }
         _ => return ty,

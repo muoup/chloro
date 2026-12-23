@@ -88,7 +88,14 @@ pub(crate) fn lower_for<'a>(
         let init = lower_expr(this, init)?;
         let condition = match condition {
             Some(condition) => lower_expr(this, condition)?,
-            None => this.int_literal(HMIRIntType::new(HMIRIntWidth::I1, false), 1, span),
+            None => this.int_literal(
+                HMIRIntType {
+                    width: HMIRIntWidth::I1,
+                    signed: false,
+                },
+                1,
+                span,
+            ),
         };
         let increment = lower_expr(this, increment)?;
         let body = this.scoped(|this| lower_expr(this, body))?;

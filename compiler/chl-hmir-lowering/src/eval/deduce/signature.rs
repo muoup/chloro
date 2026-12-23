@@ -22,10 +22,10 @@ pub(crate) fn elaborate(
     def: HMIRDefID,
     function: &HMIRFunction,
 ) -> CHLResult<Option<HMIRFunction>> {
-    let body = function.body();
+    let body = &function.body;
     let mut parameters = Vec::new();
-    for param in function.signature().params() {
-        collect_calls(body, *param.ty(), true, &mut parameters);
+    for param in &function.signature().params {
+        collect_calls(body, param.ty, true, &mut parameters);
     }
     let mut alias = Vec::new();
     if let Some(root) = function.transparent_body() {
@@ -48,7 +48,7 @@ pub(crate) fn elaborate(
     let mut locals = Vec::new();
     while let Some((id, parameter_pattern)) = calls.pop() {
         let expr = body.expr(id);
-        let (callee, args, named) = match expr.kind() {
+        let (callee, args, named) = match &expr.kind {
             HMIRExprKind::Call {
                 callee,
                 args,
@@ -61,7 +61,7 @@ pub(crate) fn elaborate(
         };
         let unit = context.unit(def.brand());
         let source = unit.resolve_def(def).expect("a type call has a definition");
-        let HMIRDefKind::Function(factory) = declaration::canonical(source).kind() else {
+        let HMIRDefKind::Function(factory) = &declaration::canonical(source).kind else {
             continue;
         };
         let implicit_call = callee == id;
@@ -75,14 +75,14 @@ pub(crate) fn elaborate(
         }
         let normalize_alias = implicit_call && !parameter_pattern;
         let infer_arguments = parameter_pattern && generates_type;
-        let prototype = factory.prototype();
+        let prototype = &factory.prototype;
         let default_hole = |index: usize| {
-            let param = &prototype.params()[index];
-            !param.inferred()
-                && param.name().is_some()
+            let param = &prototype.params[index];
+            !param.inferred
+                && param.name.is_some()
                 && param
-                    .default()
-                    .is_some_and(|expr| is_hole(prototype.defaults(), expr))
+                    .default
+                    .is_some_and(|expr| is_hole(&prototype.defaults, expr))
         };
         let mut supplied = args
             .iter()
@@ -90,7 +90,7 @@ pub(crate) fn elaborate(
             .chain(named.iter().map(|(_, arg)| *arg));
         let has_holes = infer_arguments
             && (supplied.clone().any(|arg| is_hole(body, arg))
-                || (0..prototype.params().len()).any(default_hole));
+                || (0..prototype.params.len()).any(default_hole));
         if !has_holes && !normalize_alias && !supplied.any(|arg| is_name(body.expr(arg))) {
             continue;
         }
@@ -101,8 +101,8 @@ pub(crate) fn elaborate(
             body,
             args,
             named,
-            &source.name().to_string(),
-            expr.span(),
+            &source.name.to_string(),
+            &expr.span,
         );
         let (bound, partial) = match aligned {
             Err(_) if !has_holes => continue,
@@ -114,48 +114,59 @@ pub(crate) fn elaborate(
         let mut implicit = Vec::new();
         for (index, (arg, parameter)) in bound
             .into_iter()
-            .zip(factory.signature().params())
+            .zip(&factory.signature().params)
             .enumerate()
         {
             if let Some(arg) = arg
                 && is_name(body.expr(arg))
-                && factory.body().is_type_kind(*parameter.ty())
+                && factory.body.is_type_kind(parameter.ty)
             {
                 calls.push((arg, parameter_pattern));
             }
             if !infer_arguments || !factory.signature().is_comptime_param(index) {
                 continue;
             }
-            let param = &prototype.params()[index];
-            if !arg.map_or_else(|| default_hole(index), |arg| is_hole(body, arg)) {
+            let param = &prototype.params[index];
+            if !arg.map_or_else(|| default_hole(index), |arg| is_hole(&body, arg)) {
                 continue;
             }
-            let span = arg.map_or_else(|| expr.span(), |arg| body.expr(arg).span());
+            let span = arg.map_or_else(|| &expr.span, |arg| &body.expr(arg).span);
             let expanded = expanded.get_or_insert_with(|| function.clone());
-            let body = expanded.body_mut();
-            let hole = body.declare_hole(HMIRHole::new(span.clone()));
-            let ty = body.push_expr(HMIRExpr::new(HMIRExprKind::Hole(hole), span.clone()));
-            let local = body.declare_local(HMIRLocal::new(None, ty, span.clone(), true));
+            let body = &mut expanded.body;
+            let hole = body.declare_hole(HMIRHole { span: span.clone() });
+            let ty = body.push_expr(HMIRExpr {
+                kind: HMIRExprKind::Hole(hole),
+                span: span.clone(),
+            });
+            let local = body.declare_local(HMIRLocal {
+                name: None,
+                ty,
+                span: span.clone(),
+                comptime: true,
+            });
             locals.push(local);
             if let Some(arg) = arg {
-                *body.expr_mut(arg).kind_mut() = HMIRExprKind::Local(local);
-            } else if let Some(name) = param.name() {
-                let value = body.push_expr(HMIRExpr::new(HMIRExprKind::Local(local), span.clone()));
+                body.expr_mut(arg).kind = HMIRExprKind::Local(local);
+            } else if let Some(name) = &param.name {
+                let value = body.push_expr(HMIRExpr {
+                    kind: HMIRExprKind::Local(local),
+                    span: span.clone(),
+                });
                 implicit.push((name.clone(), value));
             }
         }
         if normalize_alias || !implicit.is_empty() {
-            let body = expanded.get_or_insert_with(|| function.clone()).body_mut();
+            let body = &mut expanded.get_or_insert_with(|| function.clone()).body;
             if implicit_call {
                 let callee = body.push_expr(expr.clone());
-                *body.expr_mut(id).kind_mut() = HMIRExprKind::Call {
+                body.expr_mut(id).kind = HMIRExprKind::Call {
                     callee,
                     args: Vec::new(),
                     named: implicit,
                 };
                 continue;
             }
-            let HMIRExprKind::Call { named, .. } = body.expr_mut(id).kind_mut() else {
+            let HMIRExprKind::Call { named, .. } = &mut body.expr_mut(id).kind else {
                 unreachable!()
             };
             named.extend(implicit);
@@ -168,12 +179,12 @@ pub(crate) fn elaborate(
 }
 
 fn is_hole(body: &HMIRBodyContext, expr: HMIRExprID) -> bool {
-    matches!(body.expr(expr).kind(), HMIRExprKind::Hole(_))
+    matches!(&body.expr(expr).kind, HMIRExprKind::Hole(_))
 }
 
 fn is_name(expr: &HMIRExpr) -> bool {
     matches!(
-        expr.kind(),
+        &expr.kind,
         HMIRExprKind::Def(_) | HMIRExprKind::Name { .. }
     )
 }
@@ -184,7 +195,7 @@ fn collect_calls(
     type_position: bool,
     calls: &mut Vec<HMIRExprID>,
 ) {
-    match body.expr(id).kind() {
+    match &body.expr(id).kind {
         HMIRExprKind::Call { args, named, .. } => {
             calls.push(id);
             for &arg in args.iter().chain(named.iter().map(|(_, arg)| arg)) {
@@ -193,7 +204,7 @@ fn collect_calls(
         }
         HMIRExprKind::BindType { ty, .. } => collect_calls(body, *ty, true, calls),
         HMIRExprKind::Type(ty) => {
-            let _: Result<_, ()> = ty.kind().map::<_, _, _, DeclaredContextuality, _>(
+            let _: Result<_, ()> = ty.kind.map::<_, _, _, DeclaredContextuality, _>(
                 calls,
                 |calls, &inner| {
                     collect_calls(body, inner, true, calls);
@@ -211,10 +222,10 @@ fn callee_definition(
     context: &mut LocalLoweringContext,
     callee: &HMIRExpr,
 ) -> CHLResult<Option<HMIRDefID>> {
-    match callee.kind() {
+    match &callee.kind {
         HMIRExprKind::Def(def) => Ok(Some(*def)),
         HMIRExprKind::Name { name: symbol, tag } => {
-            name::resolve(context, callee.span(), symbol, *tag)
+            name::resolve(context, &callee.span, &symbol, *tag)
         }
         _ => Ok(None),
     }

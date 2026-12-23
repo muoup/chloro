@@ -38,10 +38,10 @@ pub(crate) fn resolve(env: &mut HMIREnvironment, unit: &HMIRUnit) -> CHLResult<(
         linkage_agreement(def)?;
         
         let chosen = canonical(def);
-        if let HMIRDefKind::Function(function) = chosen.kind()
+        if let HMIRDefKind::Function(function) = &chosen.kind
             && function.transparent_body().is_some()
         {
-            deduce::pattern::validate(env, *id, chosen.span())?;
+            deduce::pattern::validate(env, *id, &chosen.span)?;
         }
         
         evaluate(env, *id, def)?;
@@ -53,37 +53,37 @@ pub(crate) fn resolve(env: &mut HMIREnvironment, unit: &HMIRUnit) -> CHLResult<(
 }
 
 fn declarations(def: &HMIRDef) -> CHLResult<()> {
-    let functions = def.declarations().iter().filter_map(|declaration| match declaration.kind() {
+    let functions = def.declarations.iter().filter_map(|declaration| match &declaration.kind {
         HMIRDefKind::Function(function) => Some((declaration, function)),
         _ => None,
     });
     if let Some((duplicate, _)) = functions.clone().nth(1)
-        && functions.clone().any(|(_, function)| !is_redeclarable(function))
+        && functions.clone().any(|(_, function)| !is_redeclarable(&function))
     {
         let subject = (format!("declaration of '{}'", def.display_name()), "this unit".into());
-        return Err(hmir_error(duplicate.span(), &typecheck::DUPLICATE_ITEM, subject));
+        return Err(hmir_error(&duplicate.span, &typecheck::DUPLICATE_ITEM, subject));
     }
-    let first = &def.declarations()[0];
-    let kind = first.kind();
-    for declaration in def.declarations() {
-        if declaration.tag() != first.tag() {
+    let first = &def.declarations[0];
+    let kind = &first.kind;
+    for declaration in &def.declarations {
+        if declaration.tag != first.tag {
             let name = def.display_name();
-            return Err(hmir_error(declaration.span(), &typecheck::INCOMPATIBLE_TAG, name));
+            return Err(hmir_error(&declaration.span, &typecheck::INCOMPATIBLE_TAG, name));
         }
-        if discriminant(kind) != discriminant(declaration.kind()) {
+        if discriminant(kind) != discriminant(&declaration.kind) {
             return Err(incompatible(def, declaration));
         }
     }
     let mut definitions = def
-        .declarations()
+        .declarations
         .iter()
-        .filter(|declaration| declaration.role() == HMIRDeclarationRole::Definition);
+        .filter(|declaration| declaration.role == HMIRDeclarationRole::Definition);
     if definitions.next().is_some()
         && let Some(duplicate) = definitions.next()
-        && (first.tag().is_some() || !is_type(first))
+        && (first.tag.is_some() || !is_type(first))
     {
         let subject = (format!("definition of '{}'", def.display_name()), "this unit".into());
-        return Err(hmir_error(duplicate.span(), &typecheck::DUPLICATE_ITEM, subject));
+        return Err(hmir_error(&duplicate.span, &typecheck::DUPLICATE_ITEM, subject));
     }
     Ok(())
 }
@@ -92,36 +92,36 @@ fn declarations(def: &HMIRDef) -> CHLResult<()> {
 fn agreement(id: HMIRDefID, def: &HMIRDef) -> CHLResult<()> {
     let chosen = canonical(def);
     let chosen_link = declaration_link_name(id, def, chosen);
-    for declaration in def.declarations() {
-        let agrees = match (chosen.kind(), declaration.kind()) {
+    for declaration in &def.declarations {
+        let agrees = match (&chosen.kind, &declaration.kind) {
             (HMIRDefKind::Function(a), HMIRDefKind::Function(b)) => {
                 let (left, right) = (a.signature(), b.signature());
-                left.stage() == right.stage()
-                    && a.prototype().is_constexpr() == b.prototype().is_constexpr()
-                    && left.is_variadic() == right.is_variadic()
-                    && left.params().len() == right.params().len()
-                    && left.params().iter().zip(right.params()).all(|(a, b)| a.comptime() == b.comptime())
-                    && chosen_link == declaration_link_name(id, def, declaration)
+                left.stage == right.stage
+                    && a.prototype.constexpr == b.prototype.constexpr
+                    && left.variadic == right.variadic
+                    && left.params.len() == right.params.len()
+                    && left.params.iter().zip(&right.params).all(|(a, b)| a.comptime == b.comptime)
+                    && chosen_link == declaration_link_name(id, def, &declaration)
             }
             (HMIRDefKind::Global(_), HMIRDefKind::Global(_)) => {
-                chosen_link == declaration_link_name(id, def, declaration)
+                chosen_link == declaration_link_name(id, def, &declaration)
             }
             (HMIRDefKind::ComptimeGlobal(_), HMIRDefKind::ComptimeGlobal(_)) => {
-                is_type(chosen) == is_type(declaration)
+                is_type(chosen) == is_type(&declaration)
             }
             _ => true,
         };
         if !agrees {
-            return Err(incompatible(def, declaration));
+            return Err(incompatible(def, &declaration));
         }
     }
-    if let HMIRDefKind::Function(function) = chosen.kind()
-        && function.def().is_some()
-        && function.signature().is_variadic()
-        && function.signature().contract().is_safe()
+    if let HMIRDefKind::Function(function) = &chosen.kind
+        && function.def.is_some()
+        && function.signature().variadic
+        && function.signature().contract.safe
     {
         let context = ("Varargs".into(), "a safe function".into());
-        return Err(hmir_error(chosen.span(), &typecheck::INVALID_CONTEXT, context));
+        return Err(hmir_error(&chosen.span, &typecheck::INVALID_CONTEXT, context));
     }
     Ok(())
 }
@@ -133,7 +133,7 @@ fn linkage_agreement(def: &HMIRDef) -> CHLResult<()> {
         return Ok(());
     };
     let internal = mode == LinkageMode::Static;
-    let inherits = matches!(first.kind(), HMIRDefKind::Function(_));
+    let inherits = matches!(&first.kind, HMIRDefKind::Function(_));
     for (declaration, mode) in linkages {
         if mode == LinkageMode::Static && !internal
             || mode == LinkageMode::Standard && internal && !inherits
@@ -147,9 +147,9 @@ fn linkage_agreement(def: &HMIRDef) -> CHLResult<()> {
 // A definition is evaluated whether or not it is named, as are the symbols whose declarations must agree on types
 fn evaluate(env: &mut HMIREnvironment, id: HMIRDefID, def: &HMIRDef) -> CHLResult<()> {
     let chosen = canonical(def);
-    let redeclared = def.declarations().len() > 1;
-    match chosen.kind() {
-        HMIRDefKind::ComptimeGlobal(_) if chosen.tag().is_some() => {
+    let redeclared = def.declarations.len() > 1;
+    match &chosen.kind {
+        HMIRDefKind::ComptimeGlobal(_) if chosen.tag.is_some() => {
             let value = symbol::value(env, id)?;
             let ty = value::as_type(&value).expect("a tagged declaration names a type");
             demand::force(env, ty)
@@ -158,17 +158,17 @@ fn evaluate(env: &mut HMIREnvironment, id: HMIRDefID, def: &HMIRDef) -> CHLResul
             let value = symbol::value(env, id)?;
             comptime_agreement(env, id, def, &value)
         }
-        HMIRDefKind::ComptimeGlobal(_) if chosen.role() == HMIRDeclarationRole::Definition => {
+        HMIRDefKind::ComptimeGlobal(_) if chosen.role == HMIRDeclarationRole::Definition => {
             symbol::value(env, id).map(drop)
         }
         HMIRDefKind::Global(_) if redeclared => symbol::value(env, id).map(drop),
         HMIRDefKind::Function(_) if redeclared => signature_agreement(env, id, def),
         HMIRDefKind::Function(function)
             if function.returns_type()
-                || function.body().is_staged_type(*function.signature().return_type())
-                || function.signature().params().iter().any(|p| function.body().is_staged_type(*p.ty()))
-                || (function.signature().stage() == HMIRFunctionStage::Runtime
-                    && function.signature().params().iter().any(|param| param.comptime())) =>
+                || function.body.is_staged_type(function.signature().return_type)
+                || function.signature().params.iter().any(|p| function.body.is_staged_type(p.ty))
+                || (function.signature().stage == HMIRFunctionStage::Runtime
+                    && function.signature().params.iter().any(|param| param.comptime)) =>
         {
             symbol::value(env, id).map(drop)
         }
@@ -182,24 +182,24 @@ fn signature_agreement(env: &mut HMIREnvironment, id: HMIRDefID, def: &HMIRDef) 
     let comptime = FnContext::Comptime(ComptimeContext::new());
     let mut context = LocalLoweringContext::new(env, None, comptime).sourced(id.brand());
     let mut original = None;
-    for declaration in def.declarations() {
-        let HMIRDefKind::Function(function) = declaration.kind() else {
+    for declaration in &def.declarations {
+        let HMIRDefKind::Function(function) = &declaration.kind else {
             continue;
         };
-        if deduce::signature::elaborate(context.env_mut(), id, function)?.is_some() {
+        if deduce::signature::elaborate(context.env_mut(), id, &function)?.is_some() {
             let subject = (
                 format!("declaration of '{}'", def.display_name()),
                 "this unit".into(),
             );
             return Err(hmir_error(
-                declaration.span(),
+                &declaration.span,
                 &typecheck::DUPLICATE_ITEM,
                 subject,
             ));
         }
-        let signature = flow::top(types::eval_signature(&mut context, function))?;
+        let signature = flow::top(types::eval_signature(&mut context, &function))?;
         let env = context.env();
-        let agrees = if chosen.overwrites() && declaration.point() < chosen.point() {
+        let agrees = if chosen.overwrite && declaration.point < chosen.point {
             types::signatures_match(&canonical, &signature, |a, b| {
                 overwrite::integer_types_alike(env, a, b, false)
             }) && types::signatures_alike(
@@ -211,7 +211,7 @@ fn signature_agreement(env: &mut HMIREnvironment, id: HMIRDefID, def: &HMIRDef) 
             types::signatures_alike(env, &canonical, &signature)
         };
         if !agrees {
-            return Err(incompatible(def, declaration));
+            return Err(incompatible(def, &declaration));
         }
     }
     Ok(())
@@ -226,14 +226,14 @@ fn comptime_agreement(
     let chosen = canonical(def);
     let comptime = FnContext::Comptime(ComptimeContext::new());
     let mut context = LocalLoweringContext::new(env, None, comptime).sourced(id.brand());
-    for declaration in def.declarations() {
+    for declaration in &def.declarations {
         if ptr::eq(declaration, chosen) {
             continue;
         }
-        let HMIRDefKind::ComptimeGlobal(global) = declaration.kind() else {
+        let HMIRDefKind::ComptimeGlobal(global) = &declaration.kind else {
             continue;
         };
-        let declared = flow::boundary(eval_type(&mut context, global.body(), global.initializer()))?;
+        let declared = flow::boundary(eval_type(&mut context, &global.body, global.initializer))?;
         let declared = flow::top(declared.description())?;
         match value::as_type(value) {
             Some(ty) if types::alike(context.env(), ty, declared, true) => {}
@@ -246,15 +246,15 @@ fn comptime_agreement(
 fn request(env: &mut HMIREnvironment, id: HMIRDefID, def: &HMIRDef) -> CHLResult<()> {
     let linkage = linkage(def);
     let root = linkage != LinkageMode::Static
-        && match canonical(def).kind() {
+        && match &canonical(def).kind {
             HMIRDefKind::Function(function) => {
-                function.signature().stage() == HMIRFunctionStage::Runtime
-                    && function.def().is_some()
-                    && !needs_specialization(function)
+                function.signature().stage == HMIRFunctionStage::Runtime
+                    && function.def.is_some()
+                    && !needs_specialization(&function)
                     && !needs_specialization(&*symbol::function(env, id)?)
             }
             HMIRDefKind::Global(global) => {
-                global.initializer().is_some() || linkage != LinkageMode::Extern
+                global.initializer.is_some() || linkage != LinkageMode::Extern
             }
             HMIRDefKind::ComptimeGlobal(_) => false,
         };
@@ -273,21 +273,21 @@ fn validate_static_access(
     if def.linkage() == LinkageMode::Static {
         return Ok(());
     }
-    let HMIRDefKind::Function(source) = canonical(def).kind() else {
+    let HMIRDefKind::Function(source) = &canonical(def).kind else {
         return Ok(());
     };
-    if source.def().is_none() || source.signature().stage() != HMIRFunctionStage::Runtime {
+    if source.def.is_none() || source.signature().stage != HMIRFunctionStage::Runtime {
         return Ok(());
     }
-    if !needs_specialization(source) && !needs_specialization(&*symbol::function(env, id)?) {
+    if !needs_specialization(&source) && !needs_specialization(&*symbol::function(env, id)?) {
         return Ok(());
     }
     for body in [
-        source.body(),
-        source.signature().contract().body(),
-        source.prototype().defaults(),
+        &source.body,
+        &source.signature().contract.body,
+        &source.prototype.defaults,
     ] {
-        validate_body_static_access(env, unit, body)?;
+        validate_body_static_access(env, unit, &body)?;
     }
     Ok(())
 }
@@ -312,12 +312,12 @@ fn validate_body_static_access(
         ));
     }
     for (_, expr) in body.exprs() {
-        match expr.kind() {
+        match &expr.kind {
             HMIRExprKind::Def(target) => {
                 let target_def = env.symbols().resolve_definition(*target);
                 if target_def.linkage() == LinkageMode::Static {
                     return Err(hmir_error(
-                        expr.span(),
+                        &expr.span,
                         &typecheck::INVALID_CONTEXT,
                         (
                             format!("static symbol '{}'", target_def.display_name()),
@@ -327,12 +327,12 @@ fn validate_body_static_access(
                 }
             }
             HMIRExprKind::Name { name, tag } => {
-                let ids = env.symbols_mut().lookup(unit.id(), name, *tag);
+                let ids = env.symbols_mut().lookup(unit.id(), &name, *tag);
                 for target in ids {
                     let target_def = env.symbols().resolve_definition(target);
                     if target_def.linkage() == LinkageMode::Static {
                         return Err(hmir_error(
-                            expr.span(),
+                            &expr.span,
                             &typecheck::INVALID_CONTEXT,
                             (
                                 format!("static symbol '{}'", target_def.display_name()),
@@ -393,28 +393,28 @@ pub(crate) fn referenced(
 }
 
 fn is_type(declaration: &HMIRDeclaration) -> bool {
-    matches!(declaration.kind(), HMIRDefKind::ComptimeGlobal(global) if global.declares_type())
+    matches!(&declaration.kind, HMIRDefKind::ComptimeGlobal(global) if global.declares_type())
 }
 
 // Only a C-style function may be declared more than once. Any other function has one declaration, as a call to
 // it binds its arguments from what that declaration says of the parameters
 fn is_redeclarable(function: &HMIRFunction) -> bool {
     let signature = function.signature();
-    signature.stage() == HMIRFunctionStage::Runtime
+    signature.stage == HMIRFunctionStage::Runtime
         && !function.returns_type()
-        && signature.params().iter().all(|param| !param.comptime())
-        && function.prototype().params().iter().all(|param| param.default().is_none())
+        && signature.params.iter().all(|param| !param.comptime)
+        && function.prototype.params.iter().all(|param| param.default.is_none())
 }
 
 // The declaration that stands for 'def': its definition, or else its first declaration
 pub(crate) fn canonical(def: &HMIRDef) -> &HMIRDeclaration {
-    def.declarations()
+    def.declarations
         .iter()
         .enumerate()
         .max_by_key(|(index, declaration)| {
             (
-                declaration.overwrites(),
-                declaration.role(),
+                declaration.overwrite,
+                declaration.role,
                 Reverse(*index),
             )
         })
@@ -423,32 +423,32 @@ pub(crate) fn canonical(def: &HMIRDef) -> &HMIRDeclaration {
 }
 
 pub(crate) fn is_function(def: &HMIRDef) -> bool {
-    matches!(canonical(def).kind(), HMIRDefKind::Function(_))
+    matches!(&canonical(def).kind, HMIRDefKind::Function(_))
 }
 
 pub(crate) fn function(def: &HMIRDef) -> &HMIRFunction {
-    match canonical(def).kind() {
-        HMIRDefKind::Function(function) => function,
+    match &canonical(def).kind {
+        HMIRDefKind::Function(function) => &function,
         _ => unreachable!("'{}' does not name a function", def.display_name()),
     }
 }
 
 pub(crate) fn needs_specialization(function: &HMIRFunction) -> bool {
-    function.signature().stage() == HMIRFunctionStage::Runtime
+    function.signature().stage == HMIRFunctionStage::Runtime
         && function
             .signature()
-            .params()
+            .params
             .iter()
-            .any(|param| param.comptime())
+            .any(|param| param.comptime)
 }
 
 // The linkage of each declaration of a function or storage global, in order
 fn linkages(def: &HMIRDef) -> impl Iterator<Item = (&HMIRDeclaration, LinkageMode)> {
-    def.declarations()
+    def.declarations
         .iter()
-        .filter_map(|declaration| match declaration.kind() {
-            HMIRDefKind::Function(function) => Some((declaration, function.prototype().linkage())),
-            HMIRDefKind::Global(global) => Some((declaration, global.linkage())),
+        .filter_map(|declaration| match &declaration.kind {
+            HMIRDefKind::Function(function) => Some((declaration, function.prototype.linkage)),
+            HMIRDefKind::Global(global) => Some((declaration, global.linkage)),
             HMIRDefKind::ComptimeGlobal(_) => None,
         })
 }
@@ -484,12 +484,12 @@ fn declaration_link_name(
     def: &HMIRDef,
     declaration: &HMIRDeclaration,
 ) -> CHLIdent {
-    mangle(Some(id), def.name(), declaration.naming(), true)
+    mangle(Some(id), &def.name, declaration.naming, true)
 }
 
 pub(crate) fn link_name(id: HMIRDefID, def: &HMIRDef) -> Option<CHLIdent> {
     let declaration = canonical(def);
-    match declaration.kind() {
+    match &declaration.kind {
         HMIRDefKind::Function(_) | HMIRDefKind::Global(_) => {
             Some(declaration_link_name(id, def, declaration))
         }
@@ -498,23 +498,23 @@ pub(crate) fn link_name(id: HMIRDefID, def: &HMIRDef) -> Option<CHLIdent> {
 }
 
 pub(crate) fn section(def: &HMIRDef) -> Option<String> {
-    def.declarations()
+    def.declarations
         .iter()
         .rev()
-        .find_map(|declaration| match declaration.kind() {
-            HMIRDefKind::Function(function) => function.prototype().section().map(str::to_owned),
-            HMIRDefKind::Global(global) => global.section().map(str::to_owned),
+        .find_map(|declaration| match &declaration.kind {
+            HMIRDefKind::Function(function) => function.prototype.section.clone(),
+            HMIRDefKind::Global(global) => global.section.clone(),
             HMIRDefKind::ComptimeGlobal(_) => None,
         })
 }
 
 pub(crate) fn type_name(def: &HMIRDef) -> CHLIdent {
-    mangle(None, def.name(), canonical(def).naming(), false)
+    mangle(None, &def.name, canonical(def).naming, false)
 }
 
 pub(crate) fn incompatible(def: &HMIRDef, declaration: &HMIRDeclaration) -> CHLError {
     hmir_error(
-        declaration.span(),
+        &declaration.span,
         &typecheck::INCOMPATIBLE_DECLARATION,
         def.display_name(),
     )

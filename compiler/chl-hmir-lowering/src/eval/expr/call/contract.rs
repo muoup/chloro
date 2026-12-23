@@ -38,17 +38,17 @@ pub(crate) fn check(
     span: &TokenRange,
 ) -> CHLResult<()> {
     let (expression, label) = match result {
-        None => match contract.precondition() {
+        None => match contract.precondition {
             Some(expression) => (expression, "precondition"),
             None => return Ok(()),
         },
-        Some(_) => match contract.postcondition() {
+        Some(_) => match contract.postcondition {
             Some((_, expression)) => (expression, "postcondition"),
             None => return Ok(()),
         },
     };
     let mut bindings = bind_params(context, contract, args, span)?;
-    if let (Some(result), Some((local, _))) = (result, contract.postcondition()) {
+    if let (Some(result), Some((local, _))) = (result, contract.postcondition) {
         bindings.extend(bind_result(context, local, Some(result), span)?);
     }
     let owner = context.source();
@@ -79,11 +79,11 @@ fn defined_here(
 ) -> CHLError {
     let env = context.env();
     let bindings = contract
-        .params()
+        .params
         .iter()
         .zip(args)
         .filter_map(|(local, arg)| {
-            let name = contract.body().local(*local).name()?;
+            let name = contract.body.local(*local).name.as_ref()?;
             let value = value::describe(env, arg)?;
             Some(format!("{name} = '{value}'"))
         })
@@ -92,7 +92,7 @@ fn defined_here(
     if !bindings.is_empty() {
         message = format!("{message}, with {}", bindings.join(", "));
     }
-    error.with_note(message, Some(contract.body().expr(expression).span()))
+    error.with_note(message, Some(&contract.body.expr(expression).span))
 }
 
 pub(crate) fn call(
@@ -106,20 +106,20 @@ pub(crate) fn call(
         return emit(context);
     }
     let function = symbol::function(context.env_mut(), def)?;
-    let contract = function.signature().contract();
-    if contract.precondition().is_none() && contract.postcondition().is_none() {
+    let contract = &function.signature().contract;
+    if contract.precondition.is_none() && contract.postcondition.is_none() {
         return emit(context);
     }
 
-    let mut bindings = bind_params(context, contract, args, span)?;
-    if let Some(expression) = contract.precondition() {
-        let value = condition(context, contract, def.brand(), expression, span)?;
+    let mut bindings = bind_params(context, &contract, args, span)?;
+    if let Some(expression) = contract.precondition {
+        let value = condition(context, &contract, def.brand(), expression, span)?;
         emit::intrinsics::assert(context, value, String::from("precondition failed"), span)
             .map_err(|error| {
                 defined_here(
                     context,
                     error,
-                    contract,
+                    &contract,
                     expression,
                     "precondition",
                     def,
@@ -129,10 +129,10 @@ pub(crate) fn call(
     }
     let result = emit(context)?;
     if let (Evaluation::Ready(value), Some((local, expression))) =
-        (&result, contract.postcondition())
+        (&result, contract.postcondition)
     {
         bindings.extend(bind_result(context, local, Some(value), span)?);
-        let value = condition(context, contract, def.brand(), expression, span)?;
+        let value = condition(context, &contract, def.brand(), expression, span)?;
         emit::intrinsics::assume(context, value, span)?;
     }
     restore(context, bindings);
@@ -144,14 +144,14 @@ pub(crate) fn enter(
     params: &[HMIRLocalID],
     span: &TokenRange,
 ) -> CHLResult<()> {
-    let contract = context
+    let contract = &context
         .signature()
         .expect("a lowered function has a signature")
-        .contract();
-    if contract.precondition().is_none() && contract.postcondition().is_none() {
+        .contract;
+    if contract.precondition.is_none() && contract.postcondition.is_none() {
         return Ok(());
     }
-    for (local, param) in contract.params().iter().zip(params) {
+    for (local, param) in contract.params.iter().zip(params) {
         let value = context
             .get_local(param)
             .cloned()
@@ -163,9 +163,9 @@ pub(crate) fn enter(
         let value = observe(context, value, span)?;
         emit::storage::bind_local(context, *local, value);
     }
-    if let Some(expression) = contract.precondition() {
+    if let Some(expression) = contract.precondition {
         let owner = context.source();
-        let value = condition(context, contract, owner, expression, span)?;
+        let value = condition(context, &contract, owner, expression, span)?;
         emit::intrinsics::assume(context, value, span)?;
     }
     Ok(())
@@ -202,13 +202,13 @@ fn exit_condition(
     let Some(signature) = context.signature() else {
         return Ok(());
     };
-    let contract = signature.contract();
-    let Some((local, expression)) = contract.postcondition() else {
+    let contract = &signature.contract;
+    let Some((local, expression)) = contract.postcondition else {
         return Ok(());
     };
     let bindings = Vec::from_iter(bind_result(context, local, result, span)?);
     let owner = context.source();
-    let value = condition(context, contract, owner, expression, span);
+    let value = condition(context, &contract, owner, expression, span);
     restore(context, bindings);
     emit::intrinsics::assert(context, value?, String::from("postcondition failed"), span)
 }
@@ -220,7 +220,7 @@ fn condition(
     expression: HMIRExprID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
-    let permission = match contract.is_safe() {
+    let permission = match contract.safe {
         true => Permission::Safe,
         false => Permission::Nonsafe,
     };
@@ -228,7 +228,7 @@ fn condition(
     context.without_signature(|context| {
         context.relocated(owner, |context| {
             context.with_expectations(expectations, |context| {
-                match eval(context, contract.body(), expression) {
+                match eval(context, &contract.body, expression) {
                     Ok(Evaluation::Ready(value)) => coerce::condition(context, value, span),
                     Ok(Evaluation::Incomplete(incomplete)) => Err(incomplete.error()),
                     Err(EvalExit::Stop(_)) => {
@@ -268,7 +268,7 @@ fn bind_params(
     span: &TokenRange,
 ) -> CHLResult<Vec<Shadowed>> {
     let mut bindings = Vec::with_capacity(args.len());
-    for (local, value) in contract.params().iter().zip(args) {
+    for (local, value) in contract.params.iter().zip(args) {
         let value = observe(context, value.clone(), span)?;
         bindings.push(bind(context, *local, value));
     }

@@ -25,13 +25,13 @@ pub(crate) fn define(
     evaluate: impl FnOnce(&mut LocalLoweringContext, HMIRTypeID) -> CHLResult<HMIRTypeID>,
 ) -> CHLResult<HMIRValue> {
     let forward = HMIRTypeKind::Undefined(HMIRUndefined::Forward(None));
-    let placeholder = HMIRType::new(
-        forward,
-        HMIRTypeQualifiers::default(),
-        HMIRTypeTraits::default(),
-        span.clone(),
-        Some(name.clone()),
-    );
+    let placeholder = HMIRType {
+        kind: forward,
+        qualifiers: HMIRTypeQualifiers::default(),
+        traits: HMIRTypeTraits::default(),
+        decl_span: span.clone(),
+        debug_name: Some(name.clone()),
+    };
     let reserved = types::reserve_nominal(context.env_mut(), placeholder, None);
     let provisional = type_value(context, reserved, span);
     publish(context.env_mut(), provisional);
@@ -57,10 +57,10 @@ fn name_fresh_nominal(
     let id = env.underlying(id);
     let ty = env.resolver_mut().types.get_mut(id);
     if id.index() > reserved.index()
-        && ty.debug_name().is_none()
-        && matches!(ty.kind(), HMIRTypeKind::Nominal(HMIRNominal::Strong(_)))
+        && ty.debug_name.is_none()
+        && matches!(&ty.kind, HMIRTypeKind::Nominal(HMIRNominal::Strong(_)))
     {
-        ty.set_debug_name(name);
+        ty.debug_name = Some(name);
     }
 }
 
@@ -76,7 +76,7 @@ fn reaches(
     if !seen.insert(ty) {
         return false;
     }
-    match env.resolve_type_id(ty).kind() {
+    match &env.resolve_type_id(ty).kind {
         HMIRTypeKind::PointerTo { inner, .. }
         | HMIRTypeKind::ReferenceTo { inner, .. }
         | HMIRTypeKind::Staged(inner, _)
@@ -86,15 +86,15 @@ fn reaches(
         }
         HMIRTypeKind::Nominal(nominal) => reaches(env, *nominal.inner(), target, seen),
         HMIRTypeKind::Function { signature, .. } => signature
-            .params()
+            .params
             .iter()
-            .map(|param| *param.ty())
-            .chain(std::iter::once(*signature.return_type()))
+            .map(|param| param.ty)
+            .chain(std::iter::once(signature.return_type))
             .any(|ty| reaches(env, ty, target, seen)),
         HMIRTypeKind::Struct { fields, .. }
         | HMIRTypeKind::Union { fields, .. }
         | HMIRTypeKind::TaggedUnion { fields } => {
-            fields.iter().any(|field| reaches(env, *field.ty(), target, seen))
+            fields.iter().any(|field| reaches(env, field.ty, target, seen))
         }
         _ => false,
     }

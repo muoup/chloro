@@ -31,10 +31,10 @@ pub(crate) fn lookup(env: &HMIREnvironment, ty: HMIRTypeID, name: &CHLIdent) -> 
     let HMIRTypeKind::TaggedUnion { fields } = env.resolve_kind(ty) else {
         return None;
     };
-    let index = fields.iter().position(|field| field.name() == Some(name))?;
+    let index = fields.iter().position(|field| field.name.as_ref() == Some(name))?;
     Some(Variant {
         index,
-        payload: *fields[index].ty(),
+        payload: fields[index].ty,
     })
 }
 
@@ -50,13 +50,13 @@ pub(crate) fn field<'env>(
 }
 
 pub(crate) fn name(env: &HMIREnvironment, ty: HMIRTypeID, variant: usize) -> String {
-    let variant = field(env, ty, variant).name().expect("a variant is named");
+    let variant = field(env, ty, variant).name.as_ref().expect("a variant is named");
     format!("{}::{variant}", types::name(env, ty))
 }
 
 pub(crate) fn payload(env: &HMIREnvironment, ty: HMIRTypeID, variant: usize) -> Option<HMIRTypeID> {
     let field = field(env, ty, variant);
-    field.has_payload().then_some(*field.ty())
+    field.has_payload.then_some(field.ty)
 }
 
 pub(crate) fn signature(
@@ -65,16 +65,19 @@ pub(crate) fn signature(
     variant: usize,
 ) -> HMIRFnSignature<HMIRTypeID> {
     let params = payload(env, ty, variant)
-        .map(|payload| HMIRFnParam::new(false, payload))
+        .map(|payload| HMIRFnParam {
+            comptime: false,
+            ty: payload,
+        })
         .into_iter()
         .collect();
-    HMIRFnSignature::new(
-        HMIRFunctionStage::Runtime,
+    HMIRFnSignature {
+        stage: HMIRFunctionStage::Runtime,
         params,
-        ty,
-        false,
-        HMIRContract::default(),
-    )
+        return_type: ty,
+        variadic: false,
+        contract: HMIRContract::default(),
+    }
 }
 
 pub(crate) fn reference(

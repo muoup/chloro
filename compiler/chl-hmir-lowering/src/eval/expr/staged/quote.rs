@@ -256,9 +256,9 @@ fn resolve(
         let conversion = ("a staged closure".into(), types::name(env, expected));
         return Err(hmir_error(span, &typecheck::INVALID_CONVERSION, conversion).into());
     };
-    let stage = signature.stage();
-    let params: Vec<_> = signature.params().iter().map(|param| *param.ty()).collect();
-    let result = *signature.return_type();
+    let stage = signature.stage;
+    let params: Vec<_> = signature.params.iter().map(|param| param.ty).collect();
+    let result = signature.return_type;
     if params.len() != code.params().len() {
         let count = (
             "staged expression".into(),
@@ -340,7 +340,7 @@ pub(crate) fn declared(
         .enumerate()
         .map(|(index, local)| {
             let expected = expected.map(|expected| expected[index]);
-            parameter_type(&mut child, body, body.local(*local).ty(), expected, false)
+            parameter_type(&mut child, body, body.local(*local).ty, expected, false)
         })
         .collect()
 }
@@ -356,7 +356,7 @@ pub(crate) fn ordinary(
         .expect("a quoted body exists");
     !quote.params().is_empty()
         && !matches!(
-            body.expr(quote.root()).kind(),
+            &body.expr(quote.root()).kind,
             HMIRExprKind::Op(HMIROp::StageOp(HMIRStageOp::Quote { params, .. }))
                 if params.is_empty()
         )
@@ -373,19 +373,19 @@ fn parameter_type(
     preserve_qualifiers: bool,
 ) -> CHLResult<Option<HMIRTypeID>> {
     let node = body.expr(expr);
-    let span = node.span();
-    match node.kind() {
+    let span = &node.span;
+    match &node.kind {
         HMIRExprKind::Hole(_) => {
             return Ok(expected.map(|ty| {
                 let inner = unlift(context.env(), ty);
                 if preserve_qualifiers {
                     context.env().referent(inner)
                 } else {
-                    types::qualify::value(context, inner, span)
+                    types::qualify::value(context, inner, &span)
                 }
             }));
         }
-        HMIRExprKind::Type(ty) => match ty.kind() {
+        HMIRExprKind::Type(ty) => match &ty.kind {
             HMIRExprTypeKind::Staged(inner, qualifier) => {
                 let mut mode = Contextuality::from(*qualifier);
                 let expected = expected.and_then(|ty| match context.env().resolve_kind(ty) {
@@ -398,21 +398,21 @@ fn parameter_type(
                     _ => None,
                 });
                 return parameter_type(context, body, *inner, expected, false)?
-                    .map(|inner| code_type(context.env_mut(), inner, mode, span))
+                    .map(|inner| code_type(context.env_mut(), inner, mode, &span))
                     .transpose();
             }
             HMIRExprTypeKind::ReferenceTo { inner, .. } => {
                 let expected = expected.map(|ty| context.env().referent(unlift(context.env(), ty)));
                 return Ok(parameter_type(context, body, *inner, expected, true)?
-                    .map(|inner| types::reference(context.env_mut(), inner, None, span)));
+                    .map(|inner| types::reference(context.env_mut(), inner, None, &span)));
             }
-            HMIRExprTypeKind::Nominal(HMIRNominal::Qualified(inner)) if ty.traits().is_empty() => {
-                let qualifiers = ty.qualifiers();
+            HMIRExprTypeKind::Nominal(HMIRNominal::Qualified(inner)) if ty.traits.is_empty() => {
+                let qualifiers = ty.qualifiers;
                 let expected = expected
-                    .map(|ty| types::qualify::remove(context, ty, qualifiers, span));
+                    .map(|ty| types::qualify::remove(context, ty, qualifiers, &span));
                 return Ok(
                     parameter_type(context, body, *inner, expected, preserve_qualifiers)?
-                        .map(|inner| types::qualify::specify(context, inner, qualifiers, span)),
+                        .map(|inner| types::qualify::specify(context, inner, qualifiers, &span)),
                 );
             }
             _ => {}
@@ -438,7 +438,7 @@ pub(crate) fn expand<V: Clone + Into<HMIRValue>>(
     let body = unit
         .body(quote.root().body())
         .expect("a quoted body exists");
-    let span = body.expr(quote.root()).span();
+    let span = &body.expr(quote.root()).span;
     let bindings: Bindings = quote
         .captures()
         .iter()
@@ -516,7 +516,7 @@ pub(crate) fn expand<V: Clone + Into<HMIRValue>>(
     } else {
         completion
     };
-    Ok(match control::closing(context, body, completion, span)? {
+    Ok(match control::closing(context, body, completion, &span)? {
         Evaluation::Incomplete(pending) => {
             Evaluation::Incomplete(pending.in_source(source, quote.root().body()))
         }

@@ -17,8 +17,8 @@ branded_id!(HMIRDeclarationPoint, HMIRUnitID, "decl");
 
 #[derive(Debug, Clone)]
 pub struct HMIRDef {
-    name: QualifiedName,
-    declarations: Vec<HMIRDeclaration>,
+    pub name: QualifiedName,
+    pub declarations: Vec<HMIRDeclaration>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -30,14 +30,14 @@ pub enum HMIRDeclarationRole {
 
 #[derive(Debug, Clone)]
 pub struct HMIRDeclaration {
-    point: HMIRDeclarationPoint,
-    span: TokenRange,
-    role: HMIRDeclarationRole,
-    tag: Option<HIRTagKind>,
-    visibility: VisibilityMode,
-    naming: Option<HIRSymbolNameScheme>,
-    kind: HMIRDefKind,
-    overwrite: bool,
+    pub point: HMIRDeclarationPoint,
+    pub span: TokenRange,
+    pub role: HMIRDeclarationRole,
+    pub tag: Option<HIRTagKind>,
+    pub visibility: VisibilityMode,
+    pub naming: Option<HIRSymbolNameScheme>,
+    pub kind: HMIRDefKind,
+    pub overwrite: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -48,16 +48,8 @@ pub enum HMIRDefKind {
 }
 
 impl HMIRDef {
-    pub fn new(name: QualifiedName, declarations: Vec<HMIRDeclaration>) -> Self {
-        Self { name, declarations }
-    }
-
-    pub fn name(&self) -> &QualifiedName {
-        &self.name
-    }
-
     pub fn tag(&self) -> Option<HIRTagKind> {
-        self.declarations.first().and_then(HMIRDeclaration::tag)
+        self.declarations.first().and_then(|decl| decl.tag)
     }
 
     pub fn display_name(&self) -> String {
@@ -70,17 +62,13 @@ impl HMIRDef {
         }
     }
 
-    pub fn declarations(&self) -> &[HMIRDeclaration] {
-        &self.declarations
-    }
-
     pub fn linkage(&self) -> LinkageMode {
         let mut linkages = self
             .declarations
             .iter()
             .filter_map(|declaration| match &declaration.kind {
-                HMIRDefKind::Function(function) => Some(function.prototype().linkage()),
-                HMIRDefKind::Global(global) => Some(global.linkage()),
+                HMIRDefKind::Function(function) => Some(function.prototype.linkage),
+                HMIRDefKind::Global(global) => Some(global.linkage),
                 HMIRDefKind::ComptimeGlobal(_) => None,
             });
         let Some(first) = linkages.next() else {
@@ -89,11 +77,11 @@ impl HMIRDef {
         if first == LinkageMode::Static {
             return first;
         }
-        linkages.rfind(|linkage| *linkage != LinkageMode::Extern)
+        linkages
+            .rfind(|linkage| *linkage != LinkageMode::Extern)
             .unwrap_or(first)
     }
 
-    // A tagged type, a type definition, or a generator of types
     pub fn declares_type(&self) -> bool {
         self.declarations.iter().any(|declaration| {
             declaration.tag.is_some()
@@ -107,64 +95,6 @@ impl HMIRDef {
 
     pub fn extend(&mut self, declarations: impl IntoIterator<Item = HMIRDeclaration>) {
         self.declarations.extend(declarations);
-        self.declarations
-            .sort_by_key(|declaration| declaration.point());
-    }
-}
-
-impl HMIRDeclaration {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        point: HMIRDeclarationPoint,
-        span: TokenRange,
-        role: HMIRDeclarationRole,
-        tag: Option<HIRTagKind>,
-        visibility: VisibilityMode,
-        naming: Option<HIRSymbolNameScheme>,
-        kind: HMIRDefKind,
-        overwrite: bool,
-    ) -> Self {
-        Self {
-            point,
-            span,
-            role,
-            tag,
-            visibility,
-            naming,
-            kind,
-            overwrite,
-        }
-    }
-
-    pub fn point(&self) -> HMIRDeclarationPoint {
-        self.point
-    }
-
-    pub fn span(&self) -> &TokenRange {
-        &self.span
-    }
-
-    pub fn role(&self) -> HMIRDeclarationRole {
-        self.role
-    }
-
-    pub fn tag(&self) -> Option<HIRTagKind> {
-        self.tag
-    }
-
-    pub fn visibility(&self) -> VisibilityMode {
-        self.visibility
-    }
-
-    pub fn naming(&self) -> Option<HIRSymbolNameScheme> {
-        self.naming
-    }
-
-    pub fn kind(&self) -> &HMIRDefKind {
-        &self.kind
-    }
-
-    pub fn overwrites(&self) -> bool {
-        self.overwrite
+        self.declarations.sort_by_key(|declaration| declaration.point);
     }
 }

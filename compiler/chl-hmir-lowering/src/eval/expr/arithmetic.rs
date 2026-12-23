@@ -29,13 +29,13 @@ pub(crate) fn eval_input(
 ) -> EvalResult<HMIRValue> {
     let operand = body.expr(expr);
     if matches!(
-        operand.kind(),
+        &operand.kind,
         HMIRExprKind::Op(HMIROp::StageOp(HMIRStageOp::Quote {
             qualifier: Some(_),
             ..
         }))
     ) {
-        return Err(staged::direct_emit(operand.span()).into());
+        return Err(staged::direct_emit(&operand.span).into());
     }
     eval(context, body, expr)?.ready()
 }
@@ -55,7 +55,7 @@ fn eval_target(
     body: &HMIRBodyContext,
     ty: HMIRExprID,
 ) -> EvalResult<Option<HMIRTypeID>> {
-    match body.expr(ty).kind() {
+    match &body.expr(ty).kind {
         HMIRExprKind::Hole(_) => Ok(None),
         _ => Ok(Some(eval_type(context, body, ty)?.ready()?)),
     }
@@ -365,7 +365,7 @@ fn pointer_offset(
     subtract: bool,
 ) -> CHLResult<HMIRValue> {
     let signed =
-        matches!(context.env().resolve_kind(index.ty()), HMIRTypeKind::Int(int) if int.signed());
+        matches!(context.env().resolve_kind(index.ty()), HMIRTypeKind::Int(int) if int.signed);
     let offset_ty = types::int(context.env_mut(), HMIRIntWidth::I64, signed, span);
     let index = coerce::implicit::standard(context, index, offset_ty, span)?;
     offset(context, &pointer, &index, element, subtract, span)
@@ -382,7 +382,7 @@ pub(crate) fn binary(
     let (lhs, rhs) = (lhs.clone(), rhs.clone());
     match context.env().resolve_kind(lhs.ty()) {
         HMIRTypeKind::Int(int) => {
-            let op = int_op(op, int.signed());
+            let op = int_op(op, int.signed);
             intrinsics::int(context, &IntOp::Binary { op, lhs, rhs }, result, span)
         }
         HMIRTypeKind::Float(_) => {

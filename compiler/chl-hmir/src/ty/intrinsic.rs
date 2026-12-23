@@ -2,8 +2,8 @@ use chl_compile_config::ArchitectureConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HMIRIntType {
-    width: HMIRIntWidth,
-    signed: bool,
+    pub width: HMIRIntWidth,
+    pub signed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -45,23 +45,9 @@ impl HMIRIntWidth {
     }
 }
 
-impl HMIRIntType {
-    pub const fn new(width: HMIRIntWidth, signed: bool) -> Self {
-        Self { width, signed }
-    }
-
-    pub const fn width(&self) -> HMIRIntWidth {
-        self.width
-    }
-
-    pub const fn signed(&self) -> bool {
-        self.signed
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HMIRFloatType {
-    width: HMIRFloatWidth,
+    pub width: HMIRFloatWidth,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -84,15 +70,5 @@ impl HMIRFloatWidth {
             8 => Some(Self::F64),
             _ => None,
         }
-    }
-}
-
-impl HMIRFloatType {
-    pub const fn new(width: HMIRFloatWidth) -> Self {
-        Self { width }
-    }
-
-    pub const fn width(&self) -> HMIRFloatWidth {
-        self.width
     }
 }

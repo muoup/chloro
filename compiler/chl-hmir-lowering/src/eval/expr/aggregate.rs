@@ -143,7 +143,7 @@ fn member(
         return Err(hmir_error(span, &typecheck::UNKNOWN_MEMBER, member));
     };
     for index in path {
-        let field_ty = *member_fields(context.env(), ty)[index].ty();
+        let field_ty = member_fields(context.env(), ty)[index].ty;
         if !opaque {
             value = field(context, &value, index, field_ty, span)?;
         }
@@ -184,7 +184,7 @@ pub(crate) fn field(
     let ty = types::qualify::specify(context, ty, qualifiers, span);
     let bitfield = match member_fields(context.env(), owner)
         .get(index)
-        .and_then(HMIRFieldDef::bit_width)
+        .and_then(|field| field.bit_width)
     {
         Some(_) => member_layout(context.env_mut(), owner, index, span)?.1,
         None => None,
@@ -256,7 +256,7 @@ pub(crate) fn eval_unpack(
     let mut seen_bindings = FxHashSet::default();
     let mut projections = Vec::with_capacity(bindings.len());
     for (name, local) in bindings {
-        let Some(index) = fields.iter().position(|field| field.name() == Some(name)) else {
+        let Some(index) = fields.iter().position(|field| field.name.as_ref() == Some(name)) else {
             let member = (types::name(context.env(), source_ty), name.to_string());
             return Err(hmir_error(span, &typecheck::UNKNOWN_MEMBER, member).into());
         };
@@ -266,7 +266,8 @@ pub(crate) fn eval_unpack(
         }
         let binding = body
             .local(*local)
-            .name()
+            .name
+            .as_ref()
             .expect("an unpack binding is named");
         if !seen_bindings.insert(binding.clone()) {
             return Err(hmir_error(
@@ -280,16 +281,17 @@ pub(crate) fn eval_unpack(
             index,
             name: binding.clone(),
             local: *local,
-            ty: *fields[index].ty(),
+            ty: fields[index].ty,
         });
     }
 
     let dropped = fields.iter().enumerate().find(|(index, field)| {
-        context.env().is_nodrop(*field.ty()) && !seen_fields.contains(index)
+        context.env().is_nodrop(field.ty) && !seen_fields.contains(index)
     });
     if let Some((index, field)) = dropped {
         let name = field
-            .name()
+            .name
+            .as_ref()
             .map_or_else(|| format!("field {index}"), ToString::to_string);
         let entity = (
             format!("drop of @nodrop field {name}"),
@@ -341,11 +343,11 @@ pub(crate) fn member_path(
     member_fields(env, ty)
         .iter()
         .enumerate()
-        .find_map(|(index, field)| match field.name() {
+        .find_map(|(index, field)| match &field.name {
             Some(field_name) if field_name == name => Some(vec![index]),
             Some(_) => None,
             None => {
-                let mut path = member_path(env, *field.ty(), name)?;
+                let mut path = member_path(env, field.ty, name)?;
                 path.insert(0, index);
                 Some(path)
             }

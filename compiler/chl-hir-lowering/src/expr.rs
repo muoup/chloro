@@ -73,7 +73,10 @@ pub(crate) fn lower_expr<'a>(
             suffix,
         } => lower_int_literal(context, *magnitude, *base, *suffix, span)?,
         HIRExprKind::BoolLiteral(value) => {
-            let ty = HMIRIntType::new(HMIRIntWidth::I1, false);
+            let ty = HMIRIntType {
+                width: HMIRIntWidth::I1,
+                signed: false,
+            };
             context.int_literal(ty, *value as i128, span)
         }
         HIRExprKind::FloatLiteral { val, suffix } => {

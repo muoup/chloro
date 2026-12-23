@@ -32,10 +32,10 @@ pub(super) fn key(
     match kind {
         HMIRTypeKind::Str(length) => key.scalars.extend(length.iter().copied()),
         HMIRTypeKind::Int(int) => {
-            key.scalars.push(int.width() as u64);
-            key.scalars.push(int.signed() as u64);
+            key.scalars.push(int.width as u64);
+            key.scalars.push(int.signed as u64);
         }
-        HMIRTypeKind::Float(float) => key.scalars.push(float.width().bytes() as u64),
+        HMIRTypeKind::Float(float) => key.scalars.push(float.width.bytes() as u64),
         HMIRTypeKind::PointerTo { inner, kind } => {
             key.types.push(*inner);
             key.scalars.push(*kind as u64);
@@ -74,31 +74,31 @@ pub(super) fn key(
         }
         HMIRTypeKind::Function { signature, decays } => {
             key.scalars.push(*decays as u64);
-            key.scalars.push(signature.stage() as u64);
-            key.scalars.push(signature.contract().is_safe() as u64);
-            key.scalars.push(signature.is_variadic() as u64);
-            for param in signature.params() {
-                key.scalars.push(param.comptime() as u64);
-                key.types.push(*param.ty());
+            key.scalars.push(signature.stage as u64);
+            key.scalars.push(signature.contract.safe as u64);
+            key.scalars.push(signature.variadic as u64);
+            for param in &signature.params {
+                key.scalars.push(param.comptime as u64);
+                key.types.push(param.ty);
             }
-            key.types.push(*signature.return_type());
+            key.types.push(signature.return_type);
         }
         HMIRTypeKind::Struct { fields, packed }
         | HMIRTypeKind::Union { fields, packed } => {
             key.scalars.push(*packed as u64);
             for field in fields {
-                key.types.push(*field.ty());
-                key.names.push(field.name().map(|name| name.as_string()));
-                key.scalars.push(field.bit_width().map_or(0, |width| width as u64 + 1));
-                key.scalars.push(field.has_payload() as u64);
+                key.types.push(field.ty);
+                key.names.push(field.name.as_ref().map(|name| name.as_string()));
+                key.scalars.push(field.bit_width.map_or(0, |width| width as u64 + 1));
+                key.scalars.push(field.has_payload as u64);
             }
         }
         HMIRTypeKind::TaggedUnion { fields } => {
             for field in fields {
-                key.types.push(*field.ty());
-                key.names.push(field.name().map(|name| name.as_string()));
-                key.scalars.push(field.bit_width().map_or(0, |width| width as u64 + 1));
-                key.scalars.push(field.has_payload() as u64);
+                key.types.push(field.ty);
+                key.names.push(field.name.as_ref().map(|name| name.as_string()));
+                key.scalars.push(field.bit_width.map_or(0, |width| width as u64 + 1));
+                key.scalars.push(field.has_payload as u64);
             }
         }
         HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => key.types.push(*element),

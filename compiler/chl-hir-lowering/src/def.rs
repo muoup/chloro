@@ -50,7 +50,11 @@ pub(crate) fn lower_symbol(
                     Some(&name.name),
                     declaration.span(),
                 );
-                let global = HMIRComptimeGlobal::new(context.finish(), ty, initializer);
+                let global = HMIRComptimeGlobal {
+                    body: context.finish(),
+                    ty,
+                    initializer,
+                };
                 HMIRDefKind::ComptimeGlobal(Box::new(global))
             }
         };
@@ -70,7 +74,11 @@ fn lower_def<'a>(
         DefSource::Type { ty } | DefSource::EnumType { underlying: Some(ty) } => {
             let ty_of = context.type_of_types(&ty.range);
             let initializer = lower_type(&mut context, ty)?;
-            let global = HMIRComptimeGlobal::new(context.finish(), ty_of, initializer);
+            let global = HMIRComptimeGlobal {
+                body: context.finish(),
+                ty: ty_of,
+                initializer,
+            };
 
             Ok(HMIRDefKind::ComptimeGlobal(Box::new(global)))
         }
@@ -78,7 +86,11 @@ fn lower_def<'a>(
             let span = &TokenRange::internal();
             let ty = context.type_of_types(span);
             let initializer = context.type_ref(HMIRExprTypeKind::Int(ENUM_INT), span);
-            let global = HMIRComptimeGlobal::new(context.finish(), ty, initializer);
+            let global = HMIRComptimeGlobal {
+                body: context.finish(),
+                ty,
+                initializer,
+            };
             Ok(HMIRDefKind::ComptimeGlobal(Box::new(global)))
         }
         DefSource::Function { prototype, body } => lower_function(context, prototype, *body),
@@ -103,17 +115,21 @@ fn lower_def<'a>(
                         subject,
                     );
                 };
-                let global = HMIRComptimeGlobal::new(context.finish(), ty, initializer);
+                let global = HMIRComptimeGlobal {
+                    body: context.finish(),
+                    ty,
+                    initializer,
+                };
                 return Ok(HMIRDefKind::ComptimeGlobal(Box::new(global)));
             }
-            let global = HMIRGlobal::new(
-                context.finish(),
+            let global = HMIRGlobal {
+                body: context.finish(),
                 ty,
                 initializer,
-                *linkage,
-                *explicit_extern,
-                section.map(str::to_owned),
-            );
+                linkage: *linkage,
+                explicit_extern: *explicit_extern,
+                section: section.map(str::to_owned),
+            };
 
             Ok(HMIRDefKind::Global(Box::new(global)))
         }
@@ -143,7 +159,7 @@ fn lower_function<'a>(
                         .as_ref()
                         .unwrap()
                         .iter()
-                        .any(|&(local, _)| this.local(local).name() == Some(name))
+                        .any(|&(local, _)| this.local(local).name.as_ref() == Some(name))
                 {
                     return log_hir_error(
                         &param.range,
@@ -172,25 +188,30 @@ fn lower_function<'a>(
     } else {
         HMIRFunctionStage::Runtime
     };
-    let signature = HMIRFnSignature::new(
+    let signature = HMIRFnSignature {
         stage,
-        context.fn_params(&params),
+        params: context.fn_params(&params),
         return_type,
-        prototype.var_args,
+        variadic: prototype.var_args,
         contract,
-    );
-    let prototype = HMIRFnPrototype::new(
-        prototype.linkage,
-        prototype.constexpr,
-        prototype.section.clone(),
+    };
+    let prototype = HMIRFnPrototype {
+        linkage: prototype.linkage,
+        constexpr: prototype.constexpr,
+        section: prototype.section.clone(),
         signature,
-        decls,
+        params: decls,
         defaults,
-    );
+    };
     let transparent = matches!(body, Some(HIRFunctionBody::TypeAlias(_)));
     let def = root.map(|root| context.finish_definition(root, transparent));
 
-    let mut function = HMIRFunction::new(context.finish(), prototype, params.into(), def);
+    let mut function = HMIRFunction {
+        body: context.finish(),
+        prototype,
+        params: params.into(),
+        def,
+    };
     function.prepend_inferred_parameters(holes.into_iter().map(|(local, site)| (local, Some(site))));
     Ok(HMIRDefKind::Function(Box::new(function)))
 }
@@ -250,7 +271,10 @@ fn is_void(ty: &HIRType) -> bool {
         .is_some_and(|name| name.as_str() == "void")
 }
 
-const ENUM_INT: HMIRIntType = HMIRIntType::new(HMIRIntWidth::I32, true);
+const ENUM_INT: HMIRIntType = HMIRIntType {
+    width: HMIRIntWidth::I32,
+    signed: true,
+};
 
 fn lower_enum_variant<'a>(
     mut context: BodyLowering<'a>,
@@ -274,7 +298,10 @@ fn lower_enum_variant<'a>(
             let base = QualifiedName::new(name.namespace.clone(), variants[explicit].name.clone());
             let mut lhs = context.def_expr(base, span);
             let sum_type = if fixed {
-                let wide = HMIRIntType::new(HMIRIntWidth::I64, true);
+                let wide = HMIRIntType {
+                    width: HMIRIntWidth::I64,
+                    signed: true,
+                };
                 let target = context.type_ref(HMIRExprTypeKind::Int(wide), span);
                 lhs = context.coerce(HMIRCoerceMode::CCast, lhs, target, span);
                 wide
@@ -305,7 +332,11 @@ fn lower_enum_variant<'a>(
     } else {
         initializer
     };
-    let global = HMIRComptimeGlobal::new(context.finish(), ty, initializer);
+    let global = HMIRComptimeGlobal {
+        body: context.finish(),
+        ty,
+        initializer,
+    };
 
     Ok(HMIRDefKind::ComptimeGlobal(Box::new(global)))
 }
@@ -320,8 +351,13 @@ fn lower_contract(
     let contract = &prototype.contract;
     let span = &prototype.range;
     if contract.precondition.is_none() && contract.postcondition.is_none() {
-        let (body, params) = (HMIRBodyContext::new(), Box::default());
-        return Ok(HMIRContract::new(body, params, contract.safe, None, None));
+        return Ok(HMIRContract {
+            body: HMIRBodyContext::new(),
+            params: Box::default(),
+            safe: contract.safe,
+            precondition: None,
+            postcondition: None,
+        });
     }
 
     let holes = holes
@@ -332,8 +368,8 @@ fn lower_contract(
     let mut conditions = context.detached(prototype.comptime);
     let mut params = Vec::new();
     for hole in holes {
-        let ty = conditions.hole(hole.span());
-        params.push(conditions.declare(hole.name(), ty, true, hole.span()));
+        let ty = conditions.hole(&hole.span);
+        params.push(conditions.declare(hole.name.as_ref(), ty, true, &hole.span));
     }
     for param in declared {
         let ty = conditions.hole(&param.ty.range);
@@ -359,13 +395,13 @@ fn lower_contract(
         })
         .transpose()?;
 
-    Ok(HMIRContract::new(
-        conditions.finish(),
-        params.into(),
-        contract.safe,
+    Ok(HMIRContract {
+        body: conditions.finish(),
+        params: params.into(),
+        safe: contract.safe,
         precondition,
         postcondition,
-    ))
+    })
 }
 
 fn lower_function_body<'a>(

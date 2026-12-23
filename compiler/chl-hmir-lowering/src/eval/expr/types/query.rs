@@ -88,7 +88,7 @@ pub(crate) fn eval_type_op(
                 HMIRTypeOp::IsFloat(_) => env.is_float(ty),
                 HMIRTypeOp::IsPointer(_) => env.is_pointer(ty),
                 HMIRTypeOp::IsReference(_) => env.is_reference(ty),
-                HMIRTypeOp::IsSigned(_) => env.is_int(ty) && types::int_type(env, ty).signed(),
+                HMIRTypeOp::IsSigned(_) => env.is_int(ty) && types::int_type(env, ty).signed,
                 HMIRTypeOp::IsConst(_) => env.qualifiers(ty).constant,
 
                 _ => unreachable!()

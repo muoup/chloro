@@ -323,7 +323,7 @@ fn is_extern_c_section_after_access(data: &PreparseData) -> bool {
 fn is_extern_c_section(data: &PreparseData) -> bool {
     matches!(
         (
-            data.tokens.peek_prev().map(|token| &token.kind),
+            data.tokens.prev().map(|token| &token.kind),
             data.tokens.peek().map(|token| &token.kind),
         ),
         (

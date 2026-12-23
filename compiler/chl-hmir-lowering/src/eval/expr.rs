@@ -39,7 +39,7 @@ pub(crate) fn eval_literal(
             value::string(ty, value.clone())
         }
         HMIRLiteral::Int { value, ty } => {
-            let ty = types::int(context.env_mut(), ty.width(), ty.signed(), span);
+            let ty = types::int(context.env_mut(), ty.width, ty.signed, span);
             value::int(context.env(), *value, ty)
         }
         HMIRLiteral::Float { value, ty } => {

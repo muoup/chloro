@@ -22,10 +22,10 @@ use crate::{
 };
 
 pub fn quotation(body: &HMIRBodyContext, mut arg: HMIRExprID) -> Option<Contextuality> {
-    while let HMIRExprKind::Piped(inner) = body.expr(arg).kind() {
+    while let HMIRExprKind::Piped(inner) = &body.expr(arg).kind {
         arg = *inner;
     }
-    match body.expr(arg).kind() {
+    match &body.expr(arg).kind {
         HMIRExprKind::Op(HMIROp::StageOp(HMIRStageOp::Quote { qualifier, .. })) => {
             qualifier.map(|q| match q {
                 DeclaredContextuality::Contextual => Contextuality::Contextual,
@@ -45,23 +45,26 @@ pub fn callback(
     let HMIRTypeKind::Function { signature, .. } = context.env().resolve_kind(ty) else {
         return Ok(ty);
     };
-    if signature.stage() != HMIRFunctionStage::Runtime || signature.is_variadic() {
+    if signature.stage != HMIRFunctionStage::Runtime || signature.variadic {
         return Ok(ty);
     }
     let signature = signature.clone();
     let mut params = Vec::new();
-    for param in signature.params() {
-        let ty = staged::code_type(context.env_mut(), *param.ty(), mode, span)?;
-        params.push(HMIRFnParam::new(false, ty));
+    for param in signature.params {
+        let ty = staged::code_type(context.env_mut(), param.ty, mode, span)?;
+        params.push(HMIRFnParam {
+            comptime: false,
+            ty,
+        });
     }
-    let result = staged::code_type(context.env_mut(), *signature.return_type(), mode, span)?;
-    let signature = HMIRFnSignature::new(
-        HMIRFunctionStage::Comptime,
+    let result = staged::code_type(context.env_mut(), signature.return_type, mode, span)?;
+    let signature = HMIRFnSignature {
+        stage: HMIRFunctionStage::Comptime,
         params,
-        result,
-        false,
-        signature.contract().clone(),
-    );
+        return_type: result,
+        variadic: false,
+        contract: signature.contract.clone(),
+    };
     Ok(types::realize(
         context.env_mut(),
         HMIRTypeKind::Function {
@@ -110,13 +113,13 @@ pub fn expand(
         return hmir_call(context, span, callee, args);
     };
     let function = symbol::function(context.env_mut(), def)?;
-    if !function.prototype().is_constexpr() {
+    if !function.prototype.constexpr {
         return hmir_call(context, span, callee, args);
     }
-    let params = function.signature().params();
+    let params = &function.signature().params;
     let mut inline = false;
     for (arg, param) in args.iter_mut().zip(params) {
-        if param.comptime() {
+        if param.comptime {
             if staged::is_code(context, arg.ty()) {
                 match value::into_application(arg.clone()) {
                     Ok(application) if application.args.iter().all(Option::is_none) => {
@@ -137,19 +140,19 @@ pub fn expand(
         return hmir_call(context, span, callee, args);
     }
     let root = function
-        .def()
+        .def.as_ref()
         .expect("a lifted definition has a body")
-        .root();
+        .root;
     let quote = Quote::<HMIRValue>::new(
         def.brand(),
         root,
-        function.params().to_vec(),
+        function.params.to_vec(),
         Default::default(),
     );
     contract::call(context, def, &args, span, |context| {
         let mut bindings = Vec::with_capacity(args.len());
         for (arg, param) in args.iter().zip(params) {
-            let binding = if param.comptime() || context.env().is_reference(arg.ty()) {
+            let binding = if param.comptime || context.env().is_reference(arg.ty()) {
                 arg.clone()
             } else {
                 coerce::temporary(context, arg, span)?

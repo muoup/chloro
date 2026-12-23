@@ -36,13 +36,13 @@ fn write_int_type(f: &mut Formatter<'_>, ty: &HMIRIntType) -> fmt::Result {
     write!(
         f,
         "{}{}",
-        if ty.signed() { "i" } else { "u" },
-        ty.width().bytes() * 8
+        if ty.signed { "i" } else { "u" },
+        ty.width.bytes() * 8
     )
 }
 
 fn write_float_type(f: &mut Formatter<'_>, ty: &HMIRFloatType) -> fmt::Result {
-    write!(f, "f{}", ty.width().bytes() * 8)
+    write!(f, "f{}", ty.width.bytes() * 8)
 }
 
 pub(super) fn write_generic_type<T, L, M, Q: fmt::Display>(
@@ -51,7 +51,7 @@ pub(super) fn write_generic_type<T, L, M, Q: fmt::Display>(
     write_inner: &impl Fn(&mut Formatter<'_>, &T) -> fmt::Result,
     write_length: &impl Fn(&mut Formatter<'_>, &L) -> fmt::Result,
 ) -> fmt::Result {
-    match ty.kind() {
+    match &ty.kind {
         HMIRGenericTypeKind::Void => f.write_str("void"),
         HMIRGenericTypeKind::Unreachable => f.write_str("never"),
         HMIRGenericTypeKind::Type(mode) => write!(f, "{mode}type"),
@@ -90,24 +90,24 @@ pub(super) fn write_generic_type<T, L, M, Q: fmt::Display>(
         HMIRGenericTypeKind::Undefined(HMIRUndefined::Forward(None)) => f.write_str("undefined"),
         HMIRGenericTypeKind::Function { signature, .. } => {
             f.write_str("fn(")?;
-            for (index, param) in signature.params().iter().enumerate() {
+            for (index, param) in signature.params.iter().enumerate() {
                 if index != 0 {
                     f.write_str(", ")?;
                 }
-                if param.comptime() {
+                if param.comptime {
                     f.write_str("comptime ")?;
                 }
-                write_inner(f, param.ty())?;
+                write_inner(f, &param.ty)?;
             }
-            if signature.is_variadic() {
-                f.write_str(if signature.params().is_empty() {
+            if signature.variadic {
+                f.write_str(if signature.params.is_empty() {
                     "..."
                 } else {
                     ", ..."
                 })?;
             }
             f.write_str(") -> ")?;
-            write_inner(f, signature.return_type())
+            write_inner(f, &signature.return_type)
         }
         HMIRGenericTypeKind::Struct { fields, packed } => {
             write_fields(f, if *packed { "packed struct" } else { "struct" }, fields, write_inner)
@@ -124,7 +124,7 @@ pub(super) fn write_generic_type<T, L, M, Q: fmt::Display>(
         }
         HMIRGenericTypeKind::Builtin { name, .. } => f.write_str(name),
         HMIRGenericTypeKind::Nominal(nominal) => {
-            let qualifiers = ty.qualifiers();
+            let qualifiers = ty.qualifiers;
             if qualifiers.constant {
                 f.write_str("const ")?;
             }
@@ -157,16 +157,20 @@ fn write_fields<T>(
     write!(f, "{keyword} {{")?;
     for (index, field) in fields.iter().enumerate() {
         f.write_str(if index == 0 { " " } else { ", " })?;
-        if !field.has_payload() {
-            write!(f, "{}", field.name().expect("a tagged variant has a name"))?;
+        if !field.has_payload {
+            write!(
+                f,
+                "{}",
+                field.name.as_ref().expect("a tagged variant has a name")
+            )?;
             continue;
         }
-        match field.name() {
+        match &field.name {
             Some(name) => write!(f, "{name}: ")?,
             None => f.write_str("_: ")?,
         }
-        write_inner(f, field.ty())?;
-        if let Some(width) = field.bit_width() {
+        write_inner(f, &field.ty)?;
+        if let Some(width) = field.bit_width {
             write!(f, " : {width}")?;
         }
     }

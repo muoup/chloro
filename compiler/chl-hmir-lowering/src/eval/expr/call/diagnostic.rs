@@ -74,8 +74,8 @@ impl DiagnosticApplication<'_> {
                 HMIRValueKind::Quote(_) | HMIRValueKind::Staged(_) => continue,
                 _ => format_value(env, value, false, &mut |ty| types::name(env, ty)),
             };
-            let param = self.function.body().local(self.function.params()[index]);
-            bindings.push(match param.name() {
+            let param = self.function.body.local(self.function.params[index]);
+            bindings.push(match &param.name {
                 Some(label) if !generator => format!("{label} = {text}"),
                 _ => text,
             });
@@ -97,11 +97,11 @@ impl DiagnosticApplication<'_> {
         error: CHLError,
     ) -> CHLError {
         if error.code() == typecheck::CONTEXTUAL_CODE.code {
-            let param = &self.function.signature().params()[index];
-            let declaration = self.function.body().expr(*param.ty()).span();
+            let param = &self.function.signature().params[index];
+            let declaration = &self.function.body.expr(param.ty).span;
             error
                 .with_span(arg_span)
-                .with_note("contextual code required here", Some(declaration))
+                .with_note("contextual code required here", Some(&declaration))
         } else {
             error.with_frame(self.frame(env, values))
         }
@@ -118,13 +118,13 @@ impl DiagnosticApplication<'_> {
         let EvalExit::Diagnostic(error) = exit else {
             return exit;
         };
-        let parameter = || self.function.body().local(self.function.params()[index]);
+        let parameter = || self.function.body.local(self.function.params[index]);
         if error.code() == typecheck::INVALID_CONVERSION.code {
             let parameter = parameter();
-            let name = parameter.name().map_or("<anonymous>", |name| name.as_str());
+            let name = parameter.name.as_ref().map_or("<anonymous>", |name| name.as_str());
             return EvalExit::Diagnostic(error.with_note(
                 format!("parameter '{name}' declared here"),
-                Some(parameter.span()),
+                Some(&parameter.span),
             ));
         }
         if frozen
@@ -132,7 +132,7 @@ impl DiagnosticApplication<'_> {
             && error.code() == mir::COMPTIME_UNAVAILABLE.code
         {
             let callee = symbol::name(context.env(), self.def);
-            let subject = match parameter().name() {
+            let subject = match &parameter().name {
                 Some(name) => format!("parameter '{name}' of '{callee}'"),
                 None => format!("parameter {} of '{callee}'", index + 1),
             };

@@ -81,16 +81,16 @@ impl<'h> PlannedDeclaration<'h> {
     }
 
     pub(crate) fn lowered(&self, kind: HMIRDefKind) -> HMIRDeclaration {
-        HMIRDeclaration::new(
-            self.point,
-            self.span.clone(),
-            self.role,
-            self.tag,
-            self.visibility,
-            Some(self.naming),
+        HMIRDeclaration {
+            point: self.point,
+            span: self.span.clone(),
+            role: self.role,
+            tag: self.tag,
+            visibility: self.visibility,
+            naming: Some(self.naming),
             kind,
-            self.overwrite,
-        )
+            overwrite: self.overwrite,
+        }
     }
 }
 
