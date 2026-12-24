@@ -1,4 +1,5 @@
 package("clib")
-link("m")
 
-library():match("clib.c")
+library()
+    :match("clib.c")
+    :link("m")

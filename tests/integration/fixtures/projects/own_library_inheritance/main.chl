@@ -1,0 +1,10 @@
+#include <stdio.h>
+#include "helper.h"
+
+import own_lib::internal as internal;
+
+i32 main() {
+    i32 h = (i32)helper_hypot(3.0, 4.0);
+    printf("%d\n", h + internal::secret_offset());
+    return 0;
+}

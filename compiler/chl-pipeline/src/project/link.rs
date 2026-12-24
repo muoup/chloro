@@ -11,31 +11,44 @@ pub struct LinkInputs {
 }
 
 pub fn link_inputs(project: &ProjectConfig, target: usize) -> LinkInputs {
-    let package = project.targets[target].package;
+    let target_config = &project.targets[target];
+    let package = target_config.package;
     let dependencies = project
         .dep_closure(package)
         .into_iter()
         .filter(|other| *other != package)
         .collect::<Vec<_>>();
-    let ffi_libs = project.targets[target]
+    let ffi_libs = target_config
         .ffi_includes
         .iter()
         .map(|include| include.target)
         .collect::<Vec<_>>();
 
+    let mut own_objects = Vec::new();
+    extend_unique(&mut own_objects, &target_config.objects);
+    if let Some(library) = &project.packages[package].library {
+        extend_unique(&mut own_objects, &library.objects);
+    }
+
     let mut dependency_objects = Vec::new();
     for &dependency in &dependencies {
-        extend_unique(&mut dependency_objects, &project.packages[dependency].objects);
+        if let Some(library) = &project.packages[dependency].library {
+            extend_unique(&mut dependency_objects, &library.objects);
+        }
     }
+
     let mut links = Vec::new();
+    extend_unique(&mut links, &target_config.links);
     for index in std::iter::once(package).chain(dependencies.iter().copied()) {
-        extend_unique(&mut links, &project.packages[index].links);
+        if let Some(library) = &project.packages[index].library {
+            extend_unique(&mut links, &library.links);
+        }
     }
     for &ffi_lib in &ffi_libs {
         extend_unique(&mut links, &link_inputs(project, ffi_lib).links);
     }
     LinkInputs {
-        own_objects: project.packages[package].objects.clone(),
+        own_objects,
         dependency_objects,
         dependencies,
         ffi_libs,

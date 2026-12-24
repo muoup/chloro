@@ -1,12 +1,12 @@
 use std::path::{Component, Path, PathBuf};
 
 use chl_namespace::chl_library_directory;
-use mlua::{Lua, Result, Value, Variadic};
+use mlua::{Lua, Result, Value};
 
 use crate::config::CONFIG_FILE;
 use crate::config::lua::global;
 use crate::config::lua::state::{DepPrefix, Dependency, Shared};
-use crate::config::lua::values::{define, fail, identifier, links, string};
+use crate::config::lua::values::{define, fail, identifier, string};
 use crate::config::schema::{Core, IncludeSpec, IncludeSpecSource};
 
 const GLOB_CHARACTERS: &[char] = &['*', '?', '['];
@@ -34,23 +34,6 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
         }
         Ok(())
     })?;
-    global(lua, state, "link", |lua, state, values: Variadic<Value>| {
-        let mut entries = Vec::new();
-        for value in values {
-            entries.extend(links(lua, value)?);
-        }
-        state.borrow_mut().package().links.extend(entries);
-        Ok(())
-    })?;
-    global(lua, state, "object", |lua, state, values: Variadic<Value>| {
-        let directory = state.borrow().directory();
-        let mut paths = Vec::new();
-        for value in values {
-            paths.push(directory.join(string(lua, &value, "object")?));
-        }
-        state.borrow_mut().package().objects.extend(paths);
-        Ok(())
-    })?;
     global(lua, state, "builtin", |lua, _, name: Value| {
         let name = string(lua, &name, "builtin")?;
         if name.is_empty() || Path::new(&name).components().any(|part| !matches!(part, Component::Normal(_))) {
@@ -74,18 +57,6 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
     global(lua, state, "core", |lua, state, (prefix, replacement): (Value, Value)| {
         let package = from_path(state, Core::Hosted.path())?;
         dep(lua, state, package, prefix, replacement)
-    })?;
-    global(lua, state, "flags", |lua, state, values: Variadic<Value>| {
-        let mut parsed = Vec::with_capacity(values.len());
-        for value in values {
-            parsed.push(string(lua, &value, "flags")?);
-        }
-        let mut state = state.borrow_mut();
-        let flags = &mut state.package().flags;
-        for flag in parsed {
-            flags.apply(&flag).map_err(|msg| fail(lua, msg))?;
-        }
-        Ok(())
     })?;
     Ok(())
 }

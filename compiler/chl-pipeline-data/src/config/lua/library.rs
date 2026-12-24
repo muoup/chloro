@@ -2,7 +2,7 @@ use mlua::{Lua, Result, UserData, UserDataMethods, Value, Variadic};
 
 use super::global;
 use super::state::Shared;
-use super::values::{fail, string};
+use super::values::{fail, link_list, objects, patterns};
 use crate::config::schema::LibraryConfig;
 
 #[derive(Clone)]
@@ -25,17 +25,16 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
 }
 
 impl LibraryHandle {
-    fn update(&self, lua: &Lua, values: Variadic<Value>, what: &str, change: impl FnOnce(&mut LibraryConfig, Vec<String>)) -> Result<()> {
-        let patterns = values
-            .iter()
-            .map(|value| string(lua, value, what))
-            .collect::<Result<Vec<_>>>()?;
+    fn update(&self, lua: &Lua, change: impl FnOnce(&mut LibraryConfig)) -> Result<()> {
         let mut state = self.state.borrow_mut();
         if state.current != self.package {
             return Err(fail(lua, "a library belongs to another package and cannot be changed here"));
         }
-        let library = state.packages[self.package].library.as_mut().expect("library handles exist once declared");
-        change(library, patterns);
+        let library = state.packages[self.package]
+            .library
+            .as_mut()
+            .expect("library handles exist once declared");
+        change(library);
         Ok(())
     }
 }
@@ -43,11 +42,24 @@ impl LibraryHandle {
 impl UserData for LibraryHandle {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method("match", |lua, this, values: Variadic<Value>| {
-            this.update(lua, values, "match pattern", |library, patterns| library.matches.extend(patterns))?;
+            let items = patterns(lua, values, "match pattern")?;
+            this.update(lua, |library| library.matches.extend(items))?;
             Ok(this.clone())
         });
         methods.add_method("exclude", |lua, this, values: Variadic<Value>| {
-            this.update(lua, values, "exclude pattern", |library, patterns| library.excludes.extend(patterns))?;
+            let items = patterns(lua, values, "exclude pattern")?;
+            this.update(lua, |library| library.excludes.extend(items))?;
+            Ok(this.clone())
+        });
+        methods.add_method("object", |lua, this, values: Variadic<Value>| {
+            let directory = this.state.borrow().directory();
+            let paths = objects(lua, &directory, values)?;
+            this.update(lua, |library| library.objects.extend(paths))?;
+            Ok(this.clone())
+        });
+        methods.add_method("link", |lua, this, values: Variadic<Value>| {
+            let entries = link_list(lua, values)?;
+            this.update(lua, |library| library.links.extend(entries))?;
             Ok(this.clone())
         });
     }

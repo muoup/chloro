@@ -167,11 +167,7 @@ fn effective_flags(
     project: &ProjectConfig,
     target: usize,
 ) -> CompilationFlags {
-    let target_config = &project.targets[target];
-    project.packages[target_config.package]
-        .flags
-        .merge(&target_config.flags)
-        .merge(&base.compiler.flags)
+    project.targets[target].flags.merge(&base.compiler.flags)
 }
 
 fn build_order(project: &ProjectConfig, target: usize, order: &mut Vec<usize>) {
@@ -194,11 +190,17 @@ fn target_roots(
     let package = project.targets[target].package;
     let mut roots = Vec::new();
     for source in target_sources(project, target)? {
-        roots.push(root_unit(config, packages.id(package), &source)?);
+        let unit = root_unit(config, packages.id(package), &source)?;
+        if !roots.contains(&unit) {
+            roots.push(unit);
+        }
     }
-    for &dependency in &inputs.dependencies {
-        for source in library_sources(project, dependency)?.into_iter().filter(|path| is_c(path)) {
-            roots.push(root_unit(config, packages.id(dependency), &source)?);
+    for owner in std::iter::once(package).chain(inputs.dependencies.iter().copied()) {
+        for source in library_sources(project, owner)?.into_iter().filter(|path| is_c(path)) {
+            let unit = root_unit(config, packages.id(owner), &source)?;
+            if !roots.contains(&unit) {
+                roots.push(unit);
+            }
         }
     }
     Ok(roots)

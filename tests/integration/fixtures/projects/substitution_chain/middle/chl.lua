@@ -1,4 +1,3 @@
 package("middle")
-object("removed.o")
 
-library()
+library():object("removed.o")

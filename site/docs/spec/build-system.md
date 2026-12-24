@@ -33,8 +33,6 @@ stdlib()
 dep("deps/mathlib", "math")
 include("deps/c_inc", "clib")
 define("ENABLE_TRACE", 1)
-link("m", { "z", kind = "static" })
-object("prebuilt/helper.o")
 ```
 
 - `package(name[, prefix])` — declares the unique package identifier and optional local self-import prefix (defaults to `name`; `"_"` is rejected for both). Inside a package with `package("foo", "bar")`, its own modules are imported as `bar::...` (not `foo::...`).
@@ -45,9 +43,6 @@ object("prebuilt/helper.o")
 - `core([prefix[, replacement]])` is shorthand for `dep(hosted(), prefix, replacement)`. Both arguments are optional; calling `core()` mounts the core as `core::`, and `core("_", bare())` selects `bare` without mounting it.
 - `include(source[, alias])` — exposes a C header directory or glob pattern (`*`, `?`, `[`) to `#include`. With `alias`, headers are included as `<alias/...>`.
 - `define(name[, value])` — defines a package-wide preprocessor macro (`nil` or `true` defines `1`; `false` omits it; strings and numbers are formatted directly).
-- `link(...)` — adds linker libraries. Entries may be library name strings (default `kind = "system"`) or tables `{ "name", kind = "system" | "static" | "dynamic" }`, or nested lists thereof.
-- `object(...)` — adds prebuilt object files to link against.
-- `flags(...)` — applies compilation flags across all targets in the package.
 
 ## Profiles
 
@@ -111,22 +106,28 @@ Target methods return the handle and can be chained:
 - `:match(...)` / `:exclude(...)` — adds or excludes root source files or glob patterns. Chloro modules imported by matched files are compiled automatically.
 - `:headers(...)` (`ffi-lib` only) — selects `.chl` files whose public `extern "C"` declarations are emitted into generated `.h` headers alongside `<target>.o`.
 - `:ffi_lib_c_include(path, name[, alias])` — exposes generated headers from another package's `ffi-lib` target to C/Chloro `#include`s (optionally under `alias`).
-- `:flags(...)` — merges target-specific compilation flags on top of package flags.
+- `:object(...)` — adds prebuilt object files to link into this target.
+- `:link(...)` — adds linker libraries for this target. Entries may be library name strings (default `kind = "system"`) or tables `{ "name", kind = "system" | "static" | "dynamic" }`, or nested lists thereof.
+- `:flags(...)` — applies target-specific compilation flags.
+
+Every target in a package implicitly inherits its package's `library()` (if declared), including its matched C sources, prebuilt objects, and linker libraries.
 
 ## Libraries
 
-A package exposes importable Chloro modules to dependents via `library()`:
+A package exposes importable Chloro modules, C compilation units, prebuilt objects, and link libraries via `library()`:
 
 ```lua
 package("mathlib")
 stdlib()
 
 library()
-    :match("*.chl")
+    :match("*.chl", "native/*.c")
     :exclude("internal/*.chl")
+    :object("prebuilt/helper.o")
+    :link("m", { "z", kind = "static" })
 ```
 
-Library methods return the handle and can be chained. Dependents reference the package via `dep("path/to/mathlib", "math")` (or `dep("path/to/mathlib")` to mount under `mathlib::`) and import matched modules as `import math::module_name;`.
+Library methods return the handle and can be chained (`:match`, `:exclude`, `:object`, `:link`). Dependents reference the package via `dep("path/to/mathlib", "math")` (or `dep("path/to/mathlib")` to mount under `mathlib::`) and import matched modules as `import math::module_name;`. Same-package targets also inherit the package's `library()` automatically.
 
 ## Dependency substitutions
 
@@ -152,7 +153,7 @@ Use `core("sys", "./platform")` to select a custom library and import its export
 
 ## Freestanding compilation
 
-Freestanding and low-level codegen flags can be passed via CLI or `flags(...)` in `chl.lua`:
+Freestanding and low-level codegen flags can be passed via CLI or target `:flags(...)` in `chl.lua`:
 
 - `--freestanding` — sets `__STDC_HOSTED__=0` and disables host builtins.
 - `--nostdlib` — omits standard system libraries and startup files when linking.

@@ -207,9 +207,6 @@ fn assemble_packages(state: &State, graph: &graph::Graph) -> std::result::Result
             library: draft.library.clone(),
             includes: draft.includes.clone(),
             defines: draft.defines.clone(),
-            objects: draft.objects.clone(),
-            links: draft.links.clone(),
-            flags: draft.flags.clone(),
         });
     }
 
@@ -253,6 +250,8 @@ fn assemble_targets(
             excludes: draft.excludes.clone(),
             headers: draft.headers.clone(),
             ffi_includes,
+            objects: draft.objects.clone(),
+            links: draft.links.clone(),
             flags: draft.flags.clone(),
         });
     }

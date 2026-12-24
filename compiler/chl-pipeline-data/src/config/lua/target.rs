@@ -3,7 +3,7 @@ use mlua::{Lua, Result, UserData, UserDataMethods, Value, Variadic};
 use super::global;
 use super::package::{prefix, resolve};
 use super::state::{FfiIncludeDraft, Shared, TargetDraft};
-use super::values::{fail, string};
+use super::values::{fail, link_list, objects, patterns, string};
 use crate::config::CompilationFlags;
 use crate::config::schema::TargetKind;
 
@@ -48,15 +48,13 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
             excludes: Vec::new(),
             headers: Vec::new(),
             ffi_includes: Vec::new(),
+            objects: Vec::new(),
+            links: Vec::new(),
             flags: CompilationFlags::default(),
         });
         Ok(TargetHandle { state: state.clone(), index })
     })?;
     Ok(())
-}
-
-fn patterns(lua: &Lua, values: Variadic<Value>, what: &str) -> Result<Vec<String>> {
-    values.iter().map(|value| string(lua, value, what)).collect()
 }
 
 impl TargetHandle {
@@ -94,6 +92,17 @@ impl UserData for TargetHandle {
             let name = string(lua, &name, "ffi-lib name")?;
             let prefix = prefix(lua, &alias)?;
             this.update(lua, |target| target.ffi_includes.push(FfiIncludeDraft { package, name, prefix }))?;
+            Ok(this.clone())
+        });
+        methods.add_method("object", |lua, this, values: Variadic<Value>| {
+            let directory = this.state.borrow().directory();
+            let paths = objects(lua, &directory, values)?;
+            this.update(lua, |target| target.objects.extend(paths))?;
+            Ok(this.clone())
+        });
+        methods.add_method("link", |lua, this, values: Variadic<Value>| {
+            let entries = link_list(lua, values)?;
+            this.update(lua, |target| target.links.extend(entries))?;
             Ok(this.clone())
         });
         methods.add_method("flags", |lua, this, values: Variadic<Value>| {

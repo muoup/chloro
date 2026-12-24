@@ -1,6 +1,7 @@
 use std::fmt::Display;
+use std::path::{Path, PathBuf};
 
-use mlua::{Error, Lua, Result, Table, Value};
+use mlua::{Error, Lua, Result, Table, Value, Variadic};
 
 use crate::config::schema::{LinkEntry, LinkKind};
 
@@ -121,6 +122,25 @@ fn macro_name(lua: &Lua, name: String) -> Result<String> {
         true => Ok(name),
         false => Err(fail(lua, format!("'{name}' is not a valid macro name"))),
     }
+}
+
+pub(super) fn patterns(lua: &Lua, values: Variadic<Value>, what: &str) -> Result<Vec<String>> {
+    values.iter().map(|value| string(lua, value, what)).collect()
+}
+
+pub(super) fn objects(lua: &Lua, directory: &Path, values: Variadic<Value>) -> Result<Vec<PathBuf>> {
+    values
+        .iter()
+        .map(|value| Ok(directory.join(string(lua, value, "object")?)))
+        .collect()
+}
+
+pub(super) fn link_list(lua: &Lua, values: Variadic<Value>) -> Result<Vec<LinkEntry>> {
+    let mut entries = Vec::new();
+    for value in values {
+        entries.extend(links(lua, value)?);
+    }
+    Ok(entries)
 }
 
 pub(super) fn links(lua: &Lua, value: Value) -> Result<Vec<LinkEntry>> {

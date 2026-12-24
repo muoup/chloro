@@ -29,9 +29,6 @@ pub(super) struct PackageDraft {
     pub library: Option<LibraryConfig>,
     pub includes: Vec<IncludeSpec>,
     pub defines: Vec<(String, String)>,
-    pub objects: Vec<PathBuf>,
-    pub links: Vec<LinkEntry>,
-    pub flags: CompilationFlags,
     pub profiles: Vec<ProfileDraft>,
 }
 
@@ -62,6 +59,8 @@ pub(super) struct TargetDraft {
     pub excludes: Vec<String>,
     pub headers: Vec<String>,
     pub ffi_includes: Vec<FfiIncludeDraft>,
+    pub objects: Vec<PathBuf>,
+    pub links: Vec<LinkEntry>,
     pub flags: CompilationFlags,
 }
 
@@ -82,9 +81,6 @@ impl PackageDraft {
             library: None,
             includes: Vec::new(),
             defines: Vec::new(),
-            objects: Vec::new(),
-            links: Vec::new(),
-            flags: CompilationFlags::default(),
             profiles: vec![ProfileDraft {
                 name: DEBUG_PROFILE.into(),
                 base: None,

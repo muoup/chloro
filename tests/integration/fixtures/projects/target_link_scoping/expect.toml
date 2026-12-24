@@ -1,0 +1,10 @@
+[[error]]
+targets = ["without_math"]
+code = "D0002"
+
+[[build]]
+targets = ["with_math"]
+
+[[run]]
+target = "with_math"
+stdout = "5\n"

@@ -28,15 +28,14 @@ pub struct PackageConfig {
     pub library: Option<LibraryConfig>,
     pub includes: Vec<IncludeSpec>,
     pub defines: Vec<(String, String)>,
-    pub objects: Vec<PathBuf>,
-    pub links: Vec<LinkEntry>,
-    pub flags: CompilationFlags,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct LibraryConfig {
     pub matches: Vec<String>,
     pub excludes: Vec<String>,
+    pub objects: Vec<PathBuf>,
+    pub links: Vec<LinkEntry>,
 }
 
 #[derive(Debug, Clone)]
@@ -112,6 +111,8 @@ pub struct TargetConfig {
     pub excludes: Vec<String>,
     pub headers: Vec<String>,
     pub ffi_includes: Vec<FfiInclude>,
+    pub objects: Vec<PathBuf>,
+    pub links: Vec<LinkEntry>,
     pub flags: CompilationFlags,
 }
 
