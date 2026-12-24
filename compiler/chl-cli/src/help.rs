@@ -132,6 +132,7 @@ fn print_common_options() {
     println!("  -O3                  Aggressive optimization.");
     println!("  -Osize               Optimize for code size.");
     println!("  -Ofast               Optimize for speed (same as -O3 on Cranelift).");
+    println!("  --lto=<mode>         Set link-time optimization mode: off, full (LLVM backend).");
     println!("  --unsafe             Skip all safety checks for faster builds (use with caution).");
     println!("  --unsafe-no-assert   Skip runtime assertions (null checks, contract checks).");
     println!("  --unsafe-no-analysis Skip compile-time MIR analysis (liveness, values).");

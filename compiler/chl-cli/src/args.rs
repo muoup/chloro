@@ -2,7 +2,7 @@ use crate::log::error;
 use chl_log::CHLResult;
 
 use chl_pipeline_data::config::{
-    parse_code_model, parse_reloc_model, CompilationFlags, Core, ProfileSettings,
+    parse_code_model, parse_lto_mode, parse_reloc_model, CompilationFlags, Core, ProfileSettings,
 };
 use chl_pipeline_data::{CompilerBackend, CompilerConfig, OptimizationLevel};
 
@@ -117,6 +117,22 @@ fn parse_common_flags(
             if let Some(path) = args_iter.next() {
                 rest.push(path);
             }
+            continue;
+        }
+
+        if let Some(value) = arg.strip_prefix("--lto=") {
+            common.settings.lto = Some(
+                parse_lto_mode(value).map_err(|msg| error(msg, Some(topic)))?,
+            );
+            continue;
+        }
+        if arg == "--lto" {
+            let value = args_iter.next().ok_or_else(|| {
+                error("option '--lto' requires a value (off or full)", Some(topic))
+            })?;
+            common.settings.lto = Some(
+                parse_lto_mode(&value).map_err(|msg| error(msg, Some(topic)))?,
+            );
             continue;
         }
 

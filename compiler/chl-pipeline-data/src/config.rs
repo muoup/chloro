@@ -9,7 +9,10 @@ use chl_log::{
     error::{CHLError, context::CHLNoSourceContext},
 };
 
-pub use chl_compile_config::{CompilationFlags, parse_code_model, parse_reloc_model};
+pub use chl_compile_config::{
+    CodeModel, CompilationFlags, LtoMode, RelocModel, parse_code_model, parse_lto_mode,
+    parse_reloc_model,
+};
 pub use schema::*;
 
 pub const CONFIG_FILE: &str = "chl.lua";

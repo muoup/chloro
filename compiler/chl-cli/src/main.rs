@@ -12,7 +12,7 @@ use chl_pipeline::{compile, link_object_files, COMPILER_STACK_SIZE};
 use chl_lexer::IncludeRoot;
 use chl_pipeline::project::packages::standalone;
 use chl_pipeline_data::package::PackageId;
-use chl_pipeline_data::{BuildConfig, CompilationMode};
+use chl_pipeline_data::{BuildConfig, CompilationMode, LtoMode};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -110,7 +110,11 @@ fn file_config(
     Ok((config, package))
 }
 
-fn run_file_mode(args: args::FileArgs) -> CHLResult<()> {
+fn run_file_mode(mut args: args::FileArgs) -> CHLResult<()> {
+    if args.common.settings.lto == Some(LtoMode::Full) {
+        eprintln!("warning: LTO is not supported in single-file mode; ignoring");
+        args.common.settings.lto = Some(LtoMode::Off);
+    }
     let invocation_directory = std::env::current_dir()
         .map_err(|err| error(format!("failed to get current directory: {err}"), None))?;
 

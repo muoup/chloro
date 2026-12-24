@@ -20,6 +20,31 @@ pub struct LMIRUnit {
     pub global_vars: Vec<LMIRGlobalValue>,
 }
 
+impl LMIRUnit {
+    pub fn defined_globals(&self) -> Vec<String> {
+        let functions = self
+            .fn_defs
+            .iter()
+            .filter(|function| function.prototype.linkage != LinkageType::Static)
+            .map(|function| function.prototype.name.to_string());
+        let globals = self
+            .global_vars
+            .iter()
+            .filter(|global| {
+                global.linkage != LinkageType::Static
+                    && matches!(
+                        global.ty,
+                        LMIRGlobalType::Variable {
+                            state: LMIRGlobalState::Initialized(_) | LMIRGlobalState::ZeroInitialized,
+                            ..
+                        }
+                    )
+            })
+            .map(|global| global.name.to_string());
+        functions.chain(globals).collect()
+    }
+}
+
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub enum LinkageType {
     ODR,

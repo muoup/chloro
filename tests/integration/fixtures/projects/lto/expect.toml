@@ -1,0 +1,32 @@
+[[build]]
+profile = "o0_lto"
+targets = ["app"]
+
+[[build]]
+profile = "disabled"
+targets = ["app"]
+
+[[build]]
+profile = "inherited"
+targets = ["app"]
+
+[[build]]
+profile = "osize"
+targets = ["app"]
+
+[[build]]
+profile = "release"
+targets = ["api", "app", "c_app"]
+
+[[run]]
+target = "app"
+stdout = "42\n"
+
+[[run]]
+target = "c_app"
+stdout = "42\n"
+
+[[cc]]
+sources = ["c_consumer.c"]
+ffi_lib = "api"
+stdout = "42\n"

@@ -30,6 +30,10 @@ pub(crate) fn attr_alignment(context: &Context, alignment: u32) -> Attribute {
     )
 }
 
+pub(crate) fn attr_optsize(context: &Context) -> Attribute {
+    context.create_enum_attribute(Attribute::get_named_enum_kind_id("optsize"), 0)
+}
+
 pub fn get_type_attributes(context: &Context, ty: &LMIRType) -> Vec<Attribute> {
     let LMIRTypeKind::Pointer {
         nullable,

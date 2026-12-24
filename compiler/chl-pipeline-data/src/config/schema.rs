@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
 use chl_compile_config::{
-    CompilationFlags, CompilerBackend, CompilerConfig, OptimizationLevel, StrictFlags, UnsafeFlags,
+    CompilationFlags, CompilerBackend, CompilerConfig, LtoMode, OptimizationLevel, StrictFlags,
+    UnsafeFlags,
 };
 use chl_namespace::chl_library_directory;
 
@@ -66,6 +67,7 @@ pub struct ProfileConfig {
 pub struct ProfileSettings {
     pub optimization: Option<OptimizationLevel>,
     pub backend: Option<CompilerBackend>,
+    pub lto: Option<LtoMode>,
     pub no_analysis: Option<bool>,
     pub no_assert: Option<bool>,
     pub strict_flags: StrictFlags<Option<bool>>,
@@ -136,6 +138,7 @@ impl ProfileSettings {
     pub fn compiler(&self, backend: CompilerBackend) -> CompilerConfig {
         CompilerConfig {
             optimization_level: self.optimization.unwrap_or_default(),
+            lto: self.lto.unwrap_or_default(),
             strict_flags: self.strict_flags.resolve(),
             unsafe_flags: UnsafeFlags {
                 no_assert: self.no_assert.unwrap_or_default(),
@@ -148,6 +151,7 @@ impl ProfileSettings {
     pub fn inherit(mut self, base: &ProfileSettings) -> Self {
         self.optimization = self.optimization.or(base.optimization);
         self.backend = self.backend.or(base.backend);
+        self.lto = self.lto.or(base.lto);
         self.no_analysis = self.no_analysis.or(base.no_analysis);
         self.no_assert = self.no_assert.or(base.no_assert);
         self.strict_flags = self.strict_flags.inherit(base.strict_flags);

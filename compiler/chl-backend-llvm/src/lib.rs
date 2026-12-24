@@ -12,7 +12,7 @@ use chl_lmir::{
 use chl_log::CHLResult;
 use chl_log::catalogue::backend as catalogue;
 use chl_compile_config::{
-    ArchitectureConfig, CodeModel as TargetCodeModel, CompilationFlags, CompilerConfig,
+    ArchitectureConfig, CodeModel as TargetCodeModel, CompilationFlags, CompilerConfig, LtoMode,
     OptimizationLevel, RelocModel as TargetRelocModel,
 };
 use chl_util::identifier::CHLIdent;
@@ -20,7 +20,7 @@ use inkwell::AddressSpace;
 use inkwell::attributes::AttributeLoc;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
-use inkwell::module::Module;
+use inkwell::module::{FlagBehavior, Module};
 use inkwell::passes::PassBuilderOptions;
 use inkwell::targets::{
     CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine,
@@ -48,6 +48,7 @@ pub(crate) mod typing;
 pub(crate) struct GlobalState<'a> {
     architecture: &'a ArchitectureConfig,
     flags: &'a CompilationFlags,
+    optimization_level: OptimizationLevel,
     module: Module<'a>,
     context: &'a Context,
     pointer_int_type: IntType<'a>,
@@ -236,14 +237,36 @@ pub fn lmir_aot_codegen(
 
     let triple = TargetMachine::get_default_triple();
     let target = Target::from_triple(&triple).map_err(LLVMError::from_error)?;
-    let (pass_manager_str, inkwell_optimization_level) = match config.optimization_level {
-        OptimizationLevel::O0 => ("default<O0>", inkwell::OptimizationLevel::None),
-        OptimizationLevel::O1 => ("default<O1>", inkwell::OptimizationLevel::Less),
-        OptimizationLevel::O2 => ("default<O2>", inkwell::OptimizationLevel::Default),
-        OptimizationLevel::O3 => ("default<O3>", inkwell::OptimizationLevel::Aggressive),
-        OptimizationLevel::Osize => ("default<Os>", inkwell::OptimizationLevel::Default),
-        OptimizationLevel::Ofast => ("default<O3>", inkwell::OptimizationLevel::Aggressive),
-    };
+    let (pass_manager_str, inkwell_optimization_level) =
+        match (config.lto, config.optimization_level) {
+            (LtoMode::Off, OptimizationLevel::O0) => {
+                ("default<O0>", inkwell::OptimizationLevel::None)
+            }
+            (LtoMode::Off, OptimizationLevel::O1) => {
+                ("default<O1>", inkwell::OptimizationLevel::Less)
+            }
+            (LtoMode::Off, OptimizationLevel::O2) => {
+                ("default<O2>", inkwell::OptimizationLevel::Default)
+            }
+            (LtoMode::Off, OptimizationLevel::O3 | OptimizationLevel::Ofast) => {
+                ("default<O3>", inkwell::OptimizationLevel::Aggressive)
+            }
+            (LtoMode::Off, OptimizationLevel::Osize) => {
+                ("default<Os>", inkwell::OptimizationLevel::Default)
+            }
+            (LtoMode::Full, OptimizationLevel::O0) => {
+                ("default<O0>", inkwell::OptimizationLevel::None)
+            }
+            (LtoMode::Full, OptimizationLevel::O1) => {
+                ("lto-pre-link<O1>", inkwell::OptimizationLevel::Less)
+            }
+            (LtoMode::Full, OptimizationLevel::O2 | OptimizationLevel::Osize) => {
+                ("lto-pre-link<O2>", inkwell::OptimizationLevel::Default)
+            }
+            (LtoMode::Full, OptimizationLevel::O3 | OptimizationLevel::Ofast) => {
+                ("lto-pre-link<O3>", inkwell::OptimizationLevel::Aggressive)
+            }
+        };
     let reloc_mode = match config.flags.reloc_model.unwrap_or_default() {
         TargetRelocModel::Default | TargetRelocModel::Pic => RelocMode::PIC,
         TargetRelocModel::Static => RelocMode::Static,
@@ -297,10 +320,18 @@ pub fn lmir_aot_codegen(
     let module = context.create_module(output_path);
     module.set_triple(&triple);
     module.set_data_layout(&target_data.get_data_layout());
+    if reloc_mode == RelocMode::PIC {
+        module.add_basic_value_flag(
+            "PIC Level",
+            FlagBehavior::Warning,
+            context.i32_type().const_int(2, false),
+        );
+    }
 
     let mut global_state = GlobalState {
         architecture: &bytecode.architecture,
         flags: &config.flags,
+        optimization_level: config.optimization_level,
         module,
         context: &context,
         pointer_int_type: context.ptr_sized_int_type(&target_data, None),
@@ -361,11 +392,14 @@ pub fn lmir_aot_codegen(
         ));
     }
 
-    let buff = target_machine
-        .write_to_memory_buffer(&global_state.module, FileType::Object)
-        .map_err(LLVMError::from_error)?;
-
-    Ok(buff.as_slice().to_vec())
+    let buff = match config.lto {
+        LtoMode::Off => target_machine
+            .write_to_memory_buffer(&global_state.module, FileType::Object)
+            .map_err(LLVMError::from_error)?,
+        LtoMode::Full => global_state.module.write_bitcode_to_memory(),
+    };
+    let bytes = buff.as_slice();
+    Ok(bytes[..bytes.len().saturating_sub(1)].to_vec())
 }
 
 fn fn_aot_codegen(bytecode: &LMIRFunction, global_state: &GlobalState) -> LLVMResult<()> {
@@ -383,6 +417,23 @@ fn fn_aot_codegen(bytecode: &LMIRFunction, global_state: &GlobalState) -> LLVMRe
                 ),
             )
         })?;
+    if let Some(section) = bytecode.prototype.section.as_deref() {
+        func_val.set_section(Some(section));
+    } else {
+        func_val.set_section(Some(&format!(".text.{}", bytecode.prototype.name)));
+    }
+    if global_state.optimization_level == OptimizationLevel::Osize {
+        func_val.add_attribute(AttributeLoc::Function, attr_optsize(global_state.context));
+    }
+    if !global_state.flags.target_features.is_empty() {
+        let features = global_state.flags.target_features.join(",");
+        func_val.add_attribute(
+            AttributeLoc::Function,
+            global_state
+                .context
+                .create_string_attribute("target-features", &features),
+        );
+    }
     let builder = global_state.context.create_builder();
 
     let mut function_state = FunctionState {
@@ -516,12 +567,6 @@ fn cache_prototype<'a>(
         llvm_prototype,
         Some(convert_linkage(prototype.linkage)),
     );
-
-    if let Some(section) = prototype.section.as_deref() {
-        func.set_section(Some(section));
-    } else {
-        func.set_section(Some(&format!(".text.{}", prototype.name)));
-    }
 
     if global_state.flags.no_red_zone {
         func.add_attribute(

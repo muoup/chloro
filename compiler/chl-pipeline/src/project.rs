@@ -13,15 +13,18 @@ use chl_pipeline_data::config::{
 use chl_pipeline_data::internal_storage::resource_path;
 use chl_pipeline_data::jobs::CompilationStep;
 use chl_pipeline_data::package::PackageId;
-use chl_pipeline_data::{BuildConfig, CompilationUnit, GlobalCompilationContext};
+use chl_pipeline_data::{
+    BuildConfig, CompilationUnit, CompilerBackend, CompilerConfig, GlobalCompilationContext,
+    LtoMode, OptimizationLevel,
+};
 
 use self::link::{LinkInputs, link_inputs};
 use self::packages::{ProjectPackages, artifact_path, header_directory};
 use self::sources::{header_sources, is_c, library_sources, target_sources};
-use crate::linker::{link_executable, link_relocatable};
+use crate::linker::{LinkOutput, LinkRequest, LtoLinkConfig, link};
 use crate::log::pipeline_error;
 use crate::pipeline::Pipeline;
-use crate::{reachable_units, reporting, root_unit, run_pipeline};
+use crate::{collect_private_symbols, reachable_units, reporting, root_unit, run_pipeline};
 
 const RESERVED_TARGETS: &[&str] = &["obj", "include", "deps"];
 
@@ -43,6 +46,8 @@ pub fn build(
     profile: &ProfileConfig,
     selected: &[usize],
 ) -> CHLResult<Vec<PathBuf>> {
+    let mut base = base.clone();
+    resolve_lto(&mut base.compiler);
     let profile_directory = base.internal_directory.join(&profile.name);
 
     let mut order = Vec::new();
@@ -61,7 +66,7 @@ pub fn build(
 
     let mut batches: Vec<(CompilationFlags, Vec<usize>)> = Vec::new();
     for target in order {
-        let key = effective_flags(base, project, target);
+        let key = effective_flags(&base, project, target);
         match batches.last_mut() {
             Some((current, targets)) if *current == key => targets.push(target),
             _ => batches.push((key, vec![target])),
@@ -217,6 +222,8 @@ fn link_target(
         .map(|ffi_lib| artifact_path(project, profile_directory, *ffi_lib))
         .collect::<Vec<_>>();
 
+    let lto = LtoLinkConfig::from_compiler(&context.config.compiler);
+
     match target.kind {
         TargetKind::Executable => {
             let objects = reachable
@@ -226,31 +233,67 @@ fn link_target(
                 .chain(plan.inputs.dependency_objects.iter().cloned())
                 .chain(ffi_libs)
                 .collect::<Vec<_>>();
-            link_executable(
-                &output,
-                &objects,
-                &plan.inputs.links,
-                context.config.compiler.flags.nostdlib,
-            )?;
+            link(&LinkRequest {
+                output: &output,
+                kind: LinkOutput::Executable {
+                    objects: &objects,
+                    nostdlib: context.config.compiler.flags.nostdlib,
+                },
+                links: &plan.inputs.links,
+                lto,
+            })?;
         }
         TargetKind::FfiLib => {
-            let (own, dependencies): (Vec<_>, Vec<_>) =
-                reachable.iter().partition(|unit| unit.package() == package);
-            let own = own
+            let (own_units, dep_units): (Vec<_>, Vec<_>) = reachable
+                .into_iter()
+                .partition(|unit| unit.package() == package);
+            let own = own_units
                 .iter()
                 .map(|unit| resource_path(context, unit, ".o"))
                 .chain(plan.inputs.own_objects.iter().cloned())
                 .collect::<Vec<_>>();
-            let dependencies = dependencies
+            let native_dependencies = plan
+                .inputs
+                .dependency_objects
                 .iter()
-                .map(|unit| resource_path(context, unit, ".o"))
-                .chain(plan.inputs.dependency_objects.iter().cloned())
+                .cloned()
                 .chain(ffi_libs)
                 .collect::<Vec<_>>();
-            link_relocatable(&output, &own, &dependencies, &plan.inputs.links)?;
+            let dependencies = dep_units
+                .iter()
+                .map(|unit| resource_path(context, unit, ".o"))
+                .chain(native_dependencies.iter().cloned())
+                .collect::<Vec<_>>();
+            let private_symbols =
+                collect_private_symbols(context, &dep_units, &native_dependencies)?;
+            link(&LinkRequest {
+                output: &output,
+                kind: LinkOutput::Relocatable {
+                    own: &own,
+                    dependencies: &dependencies,
+                    private_symbols: &private_symbols,
+                },
+                links: &plan.inputs.links,
+                lto,
+            })?;
         }
     }
     Ok(output)
+}
+
+fn resolve_lto(compiler: &mut CompilerConfig) {
+    if compiler.lto != LtoMode::Full {
+        return;
+    }
+    if compiler.backend == CompilerBackend::Cranelift {
+        eprintln!("warning: LTO is not supported by the Cranelift backend; ignoring");
+        compiler.lto = LtoMode::Off;
+        return;
+    }
+    if compiler.optimization_level == OptimizationLevel::O0 {
+        eprintln!("warning: LTO has no effect at -O0; skipping LTO");
+        compiler.lto = LtoMode::Off;
+    }
 }
 
 fn write_headers(

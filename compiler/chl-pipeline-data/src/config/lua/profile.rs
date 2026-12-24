@@ -3,6 +3,7 @@ use mlua::{AnyUserData, Lua, Result, UserData, UserDataMethods, Value};
 use super::global;
 use super::state::{ProfileDraft, Shared};
 use super::values::{boolean, define, describe, fail, string};
+use crate::config::parse_lto_mode;
 use crate::config::schema::{DEBUG_PROFILE, ProfileSettings};
 use crate::{CompilerBackend, OptimizationLevel};
 
@@ -93,6 +94,12 @@ impl UserData for ProfileHandle {
                 other => return Err(fail(lua, format!("unknown optimization level '{other}'"))),
             };
             this.update(|settings| settings.optimization = Some(level));
+            Ok(this.clone())
+        });
+        methods.add_method("lto", |lua, this, value: Value| {
+            let raw = string(lua, &value, "lto")?;
+            let mode = parse_lto_mode(&raw).map_err(|message| fail(lua, message))?;
+            this.update(|settings| settings.lto = Some(mode));
             Ok(this.clone())
         });
         methods.add_method("no_assert", |lua, this, value: Value| {

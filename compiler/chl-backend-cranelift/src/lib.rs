@@ -242,10 +242,10 @@ pub fn lmir_aot_codegen(
         RelocModel::Static => {
             settings_builder.set("is_pic", "false").unwrap();
         }
-        RelocModel::Pic => {
+        RelocModel::Default | RelocModel::Pic => {
             settings_builder.set("is_pic", "true").unwrap();
         }
-        RelocModel::Default | RelocModel::DynamicNoPic => {}
+        RelocModel::DynamicNoPic => {}
     }
     let flags = settings::Flags::new(settings_builder);
 

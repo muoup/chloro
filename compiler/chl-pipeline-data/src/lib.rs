@@ -11,11 +11,12 @@ use crate::package::{PackageId, Packages};
 use chl_lsp_data::LspDatabase;
 use chl_namespace::module::{ModulePath, NamespacePath};
 pub use chl_compile_config::{
-    ArchitectureConfig, CompilerBackend, CompilerConfig, OptimizationLevel, StrictFlags, UnsafeFlags,
+    ArchitectureConfig, CompilerBackend, CompilerConfig, LtoMode, OptimizationLevel, StrictFlags,
+    UnsafeFlags,
 };
 
 use speedy::{Context, Readable, Writable};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -47,6 +48,7 @@ pub struct GlobalCompilationContext {
     pub lsp_data: Option<LspDatabase>,
 
     pub linking_files: Mutex<BTreeSet<PathBuf>>,
+    pub unit_symbols: Mutex<FxHashMap<CompilationUnit, Vec<String>>>,
     pub headers: Mutex<BTreeMap<PathBuf, String>>,
 }
 
@@ -58,6 +60,7 @@ impl GlobalCompilationContext {
             module_db: ModuleData::new(),
             lsp_data,
             linking_files: Mutex::new(BTreeSet::new()),
+            unit_symbols: Mutex::new(FxHashMap::default()),
             headers: Mutex::new(BTreeMap::new()),
         }
     }

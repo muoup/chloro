@@ -1,0 +1,8 @@
+#include <stdio.h>
+import lto_test::math as math;
+
+int main() {
+    int result = math::compute(10, 11);
+    printf("%d\n", result);
+    return result - 42;
+}

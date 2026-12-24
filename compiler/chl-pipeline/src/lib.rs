@@ -12,7 +12,8 @@ pub mod project;
 use chl_log::catalogue::driver as catalogue;
 use log::pipeline_error;
 
-use crate::linker::{link_executable, link_relocatable};
+use crate::linker::{LinkOutput, LinkRequest, LtoLinkConfig, link};
+use crate::objects::defined_globals;
 use crate::pipeline::{Pipeline, PipelineFailure};
 use crate::progress::ProgressReporter;
 use crate::scheduler::import_units_for_unit;
@@ -26,13 +27,22 @@ use chl_pipeline_data::{
     BuildConfig, CompilationMode, CompilationUnit, GlobalCompilationContext,
 };
 use rustc_hash::FxHashSet;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 // Compilation recurses over source structure, so it runs on threads with a generous stack
 pub const COMPILER_STACK_SIZE: usize = 256 * 1024 * 1024;
 
 pub fn link_object_files(output: &Path, object_files: &[PathBuf], nostdlib: bool) -> CHLResult<()> {
-    link_executable(output, object_files, &[], nostdlib)
+    link(&LinkRequest {
+        output,
+        kind: LinkOutput::Executable {
+            objects: object_files,
+            nostdlib,
+        },
+        links: &[],
+        lto: None,
+    })
 }
 
 pub fn compile(config: BuildConfig, package: PackageId, sources: &[PathBuf]) -> CHLResult<()> {
@@ -103,6 +113,29 @@ fn earliest_failure(failures: Vec<PipelineFailure>) -> CHLError {
         .error
 }
 
+pub(crate) fn collect_private_symbols(
+    context: &GlobalCompilationContext,
+    dependency_units: &[CompilationUnit],
+    native_dependencies: &[PathBuf],
+) -> CHLResult<BTreeSet<String>> {
+    let mut private = BTreeSet::new();
+    {
+        let unit_symbols = context
+            .unit_symbols
+            .lock()
+            .expect("Deadlock on unit symbols mutex");
+        for unit in dependency_units {
+            if let Some(symbols) = unit_symbols.get(unit) {
+                private.extend(symbols.iter().cloned());
+            }
+        }
+    }
+    for dependency in native_dependencies {
+        private.extend(defined_globals(dependency)?);
+    }
+    Ok(private)
+}
+
 fn finish_artifact(
     context: &GlobalCompilationContext,
     package: PackageId,
@@ -110,17 +143,21 @@ fn finish_artifact(
     reporter: &mut ProgressReporter,
 ) -> CHLResult<()> {
     let config = &context.config;
+    let lto = LtoLinkConfig::from_compiler(&config.compiler);
     let objects = context.linking_files.lock().unwrap().iter().cloned().collect::<Vec<_>>();
     match config.compilation_mode {
         CompilationMode::Executable => {
             reporter.link_status("Linking");
             let objects = objects.into_iter().chain(config.native_objects.iter().cloned()).collect::<Vec<_>>();
-            link_executable(
-                &config.output,
-                &objects,
-                &config.link_entries,
-                config.compiler.flags.nostdlib,
-            )
+            link(&LinkRequest {
+                output: &config.output,
+                kind: LinkOutput::Executable {
+                    objects: &objects,
+                    nostdlib: config.compiler.flags.nostdlib,
+                },
+                links: &config.link_entries,
+                lto,
+            })
         }
         CompilationMode::Object => match units {
             [unit] => copy_object(context, unit),
@@ -128,16 +165,26 @@ fn finish_artifact(
         },
         CompilationMode::Library => {
             reporter.link_status("Linking (relocatable)");
-            let (own, dependencies): (Vec<_>, Vec<_>) = reachable_units(context, units)
+            let (own, dep_units): (Vec<_>, Vec<_>) = reachable_units(context, units)
                 .into_iter()
                 .partition(|unit| unit.package() == package);
             let own = own.iter().map(|unit| resource_path(context, unit, ".o")).collect::<Vec<_>>();
-            let dependencies = dependencies
+            let dependencies = dep_units
                 .iter()
                 .map(|unit| resource_path(context, unit, ".o"))
                 .chain(config.native_objects.iter().cloned())
                 .collect::<Vec<_>>();
-            link_relocatable(&config.output, &own, &dependencies, &config.link_entries)
+            let private_symbols = collect_private_symbols(context, &dep_units, &config.native_objects)?;
+            link(&LinkRequest {
+                output: &config.output,
+                kind: LinkOutput::Relocatable {
+                    own: &own,
+                    dependencies: &dependencies,
+                    private_symbols: &private_symbols,
+                },
+                links: &config.link_entries,
+                lto,
+            })
         }
     }
 }

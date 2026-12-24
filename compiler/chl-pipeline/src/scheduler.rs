@@ -570,6 +570,11 @@ fn emit_object(
         .expect("Failed to write object file");
 
     context
+        .unit_symbols
+        .lock()
+        .expect("Deadlock on unit symbols mutex")
+        .insert(unit.clone(), lmir.defined_globals());
+    context
         .linking_files
         .lock()
         .expect("Deadlock on linking files mutex")

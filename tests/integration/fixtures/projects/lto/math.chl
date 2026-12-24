@@ -1,0 +1,23 @@
+import std::optional as opt;
+
+private:
+
+int helper(int x) {
+    return x * 3 + 1;
+}
+
+public:
+
+int compute(int a, int b) {
+    opt::opt(int) maybe = opt::opt(int)::some(helper(a));
+    return match (maybe) {
+        some(auto v) => v + b,
+        none() => 0,
+    };
+}
+
+public extern "C":
+
+int c_compute(int a, int b) {
+    return compute(a, b);
+}
